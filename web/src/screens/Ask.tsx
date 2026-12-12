@@ -18,7 +18,7 @@ import { apiUrl } from '../lib/api';
 /** Where the memory was recorded, for Gemini: town and city in English. Not the other alternates: GeoNames lists
  *  misspellings among them ("bangalor", "cenaj"), and Gemini already knows Bengaluru is Bangalore. */
 const recordedAt = (m: Memory) =>
-  [...new Set(m.placeNames?.names.filter((n) => /^[a-z]/.test(n)))].slice(0, 2).join(', ').slice(0, 120) || undefined;
+  m.placeNames?.names.filter((n) => /^[a-z]/.test(n)).slice(0, 2).join(', ').slice(0, 120) || undefined;
 
 type Turn = { id: number; question: string; text: string; matches: Memory[]; rated?: boolean; support?: boolean };
 

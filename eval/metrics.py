@@ -1,5 +1,9 @@
-"""Error rates shared by the eval scripts. Kept apart from run_eval.py, which needs Python 3.12 (the api image has 3.11)."""
+"""Error rates and the HTTP call shared by the eval scripts. Kept apart from run_eval.py, which needs Python 3.12 (the api
+image has 3.11)."""
+import json
 import re
+import time
+import urllib.request
 
 PUNCT = re.compile(r"[.,!?;:\"'()…“”‘’।॥\-]")
 
@@ -27,3 +31,13 @@ def wer(ref, hyp):
 def cer(ref, hyp):
     r = "".join(norm(ref))
     return edits(r, "".join(norm(hyp))) / max(len(r), 1)
+
+
+def post(base, path, body, timeout=90):
+    req = urllib.request.Request(base + path, json.dumps(body).encode(), {"Content-Type": "application/json"})
+    t = time.monotonic()
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.load(r), time.monotonic() - t, None
+    except Exception as e:  # HTTP 4xx/5xx, timeout: the app would fall back; counted as a failure here
+        return None, time.monotonic() - t, f"{type(e).__name__}: {getattr(e, 'code', '')}".strip(": ")

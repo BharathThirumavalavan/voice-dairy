@@ -3,25 +3,15 @@ Through the running app over HTTP, as the phone sends it: 24 kbps Opus in WebM, 
 
     docker compose cp eval api:/app/ && docker compose exec api python eval/silent_test.py
 """
-import base64, io, json, sys, time, urllib.request
-import av
+import base64, sys
 import numpy as np
+
+from noise_test import opus  # what the browser sends: 24 kbps mono Opus in WebM
+from metrics import post
 
 URL = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8000"
 rng = np.random.default_rng(1)
 SR = 16000
-
-
-def opus(x):
-    buf = io.BytesIO()
-    with av.open(buf, "w", format="webm") as c:
-        s = c.add_stream("libopus", rate=48000, layout="mono")
-        s.bit_rate = 24000
-        fr = av.AudioFrame.from_ndarray((np.repeat(np.clip(x, -1, 1), 3) * 32767).astype(np.int16)[None, :], format="s16", layout="mono")
-        fr.sample_rate = 48000
-        for p in [*s.encode(fr), *s.encode(None)]:
-            c.mux(p)
-    return buf.getvalue()
 
 
 def t(sec):
@@ -48,20 +38,11 @@ CASES = {
 }
 
 
-def post(audio):
-    body = json.dumps({"audio": base64.b64encode(audio).decode(), "languages": ["ta", "en", "hi", "te", "kn", "bn", "mr"], "prefer": "ta"})
-    req = urllib.request.Request(URL + "/api/transcribe", body.encode(), {"Content-Type": "application/json"})
-    t0 = time.monotonic()
-    try:
-        with urllib.request.urlopen(req, timeout=120) as r:
-            return json.load(r), time.monotonic() - t0
-    except urllib.error.HTTPError as e:
-        return {"http": e.code}, time.monotonic() - t0
-
-
 bad = 0
 for name, x in CASES.items():
-    r, s = post(opus(x.astype(np.float32)))
+    body = {"audio": base64.b64encode(opus(x.astype(np.float32))).decode(), "languages": ["ta", "en", "hi", "te", "kn", "bn", "mr"], "prefer": "ta"}
+    r, s, err = post(URL, "/api/transcribe", body, timeout=120)
+    r = r or {"http": err}
     text = r.get("text", "")
     ok = not text.strip()
     bad += not ok

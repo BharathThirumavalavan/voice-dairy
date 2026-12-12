@@ -510,7 +510,7 @@ def gemini_in_script(system: str, user: str, schema: dict, lang: str, texts) -> 
 
 
 WHEN = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$")
-TAG_RE = re.compile(r"[a-z][a-z'-]*|[ऀ-෿]+")  # one word: English letters, or one run of Indian-script letters
+TAG_RE = re.compile(rf"[a-z][a-z'-]*|{INDIC.pattern}+")  # one word: English letters, or one run of Indian-script letters
 
 
 def analyze_gemini(text: str, ui_lang: str, now: str = "") -> dict:

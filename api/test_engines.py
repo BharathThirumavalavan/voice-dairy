@@ -579,14 +579,14 @@ def test_place_names_offline_from_coordinates(monkeypatch, tmp_path):
     (tmp_path / "c.txt").write_text(rows + "\n", encoding="utf-8")
     assert places.build(str(tmp_path / "c.txt"), str(tmp_path / "p.tsv")) == 2
     monkeypatch.setattr(places, "PATH", str(tmp_path / "p.tsv"))
-    monkeypatch.setattr(places, "_index", None)
+    places._load.cache_clear()
     # A Tambaram suburb is also in Chennai (big city within 40 km). English-letter alternates only for big cities: Madras yes.
     assert places.names_near(12.93, 80.13) == ["tambaram", "தாம்பரம்", "chennai", "சென்னை", "चेन्नई", "madras", "cenajus"]
     assert places.names_near(13.0, 82.0) == []  # at sea
     r = client.post("/api/place-names", json={"lat": 12.93, "lon": 80.13})
     assert r.json()["names"][0] == "tambaram"
     assert client.post("/api/place-names", json={"lat": 91, "lon": 0}).status_code == 422
-    monkeypatch.setattr(places, "_index", None)
+    places._load.cache_clear()
     monkeypatch.setattr(places, "PATH", str(tmp_path / "missing.tsv"))
     assert client.post("/api/place-names", json={"lat": 12.93, "lon": 80.13}).status_code == 503  # app stops asking
 

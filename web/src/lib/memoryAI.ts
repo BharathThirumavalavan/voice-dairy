@@ -192,7 +192,7 @@ export function answer(question: string, memories: Memory[], now = new Date()): 
   const words = (t.match(/[\p{L}\p{M}]{3,}/gu) ?? []).filter((w) => !STOP.has(w));
 
   const scored = memories
-    .filter((m) => !range || (new Date(m.memoryDate) >= range.from && new Date(m.memoryDate) < range.to))
+    .filter((m) => { const d = new Date(m.memoryDate); return !range || (d >= range.from && d < range.to); })
     .map((m) => {
       const hay = searchText(m);
       const keys = [...(m.ai.tags ?? []), ...(m.placeNames?.names ?? [])];

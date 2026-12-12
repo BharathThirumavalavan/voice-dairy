@@ -2,6 +2,7 @@
 the app's scripts (Tambaram, தாம்பரம், Chennai, சென்னை). Offline, from GeoNames cities1000 (CC-BY 4.0) baked into the image,
 so a location never goes to a third-party service.
 """
+import functools
 import os
 import re
 
@@ -16,8 +17,6 @@ NEAR_KM = 25    # no town this close: at sea, or nowhere we can name
 CITY_KM = 40    # a suburb is also "in" the big city this close
 CITY_POP = 500_000
 PATH = os.getenv("PLACES_PATH", "/data/places.tsv")
-
-_index = None
 
 
 def build(cities_txt: str, out: str) -> int:
@@ -35,18 +34,16 @@ def build(cities_txt: str, out: str) -> int:
     return n
 
 
+@functools.cache
 def _load():
-    global _index
-    if _index is None:
-        rows = [line.rstrip("\n").split("\t") for line in open(PATH, encoding="utf-8")]
-        _index = (np.radians(np.array([[float(r[0]), float(r[1])] for r in rows])), np.array([int(r[2]) for r in rows]),
-                  [r[3].split("|") for r in rows])
-    return _index
+    rows = [line.rstrip("\n").split("\t") for line in open(PATH, encoding="utf-8")]
+    pop = np.array([int(r[2]) for r in rows])
+    return np.radians(np.array([[float(r[0]), float(r[1])] for r in rows])), np.flatnonzero(pop >= CITY_POP), [r[3].split("|") for r in rows]
 
 
 def names_near(lat: float, lon: float) -> list[str]:
     """Names for the nearest town and, if it is a suburb, the big city around it; [] when nothing is near."""
-    pos, pop, names = _load()
+    pos, cities, names = _load()
     p = np.radians([lat, lon])
     # Haversine distance to every place: 170k rows, ~5 ms; no index needed at this size.
     a = np.sin((pos[:, 0] - p[0]) / 2) ** 2 + np.cos(p[0]) * np.cos(pos[:, 0]) * np.sin((pos[:, 1] - p[1]) / 2) ** 2
@@ -55,7 +52,7 @@ def names_near(lat: float, lon: float) -> list[str]:
     if km[near] > NEAR_KM:
         return []
     out = list(names[near])
-    big = np.where((km <= CITY_KM) & (pop >= CITY_POP))[0]
+    big = cities[km[cities] <= CITY_KM]
     if big.size:
         out += names[int(big[np.argmin(km[big])])]
     return list(dict.fromkeys(out))[:48]
