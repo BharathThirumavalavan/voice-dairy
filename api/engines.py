@@ -642,3 +642,35 @@ def answer_gemini(question: str, memories: list[dict], ui_lang: str, today: str)
     data = gemini_in_script(ANSWER_SYSTEM, user, ANSWER_SCHEMA, ui_lang, lambda d: [d.get("answer")])
     ids = {m["id"] for m in memories}
     return {"answer": str(data.get("answer") or "")[:800], "memoryIds": [i for i in dict.fromkeys(data.get("memoryIds") or []) if i in ids][:6]}
+
+
+# ---------- Place names (OpenStreetMap Nominatim) ----------
+
+_places: dict[tuple, str | None] = {}
+_place_lock = threading.Lock()
+_place_last = 0.0
+
+
+def place_name(lat: float, lon: float, lang: str) -> str | None:
+    """'Bengaluru, Karnataka' for a point, in `lang`; None when OpenStreetMap knows no city or state there."""
+    # 2 decimals (~1 km): enough for a city, and the exact spot never leaves this server.
+    key = (round(lat, 2), round(lon, 2), lang)
+    if key in _places:
+        return _places[key]
+    global _place_last
+    with _place_lock:  # Nominatim's usage policy: at most 1 request a second, with a User-Agent naming the app
+        time.sleep(max(0.0, 1.0 - (time.monotonic() - _place_last)))
+        try:
+            r = http.get("https://nominatim.openstreetmap.org/reverse", timeout=6,
+                         params={"format": "jsonv2", "lat": key[0], "lon": key[1], "zoom": 10, "addressdetails": 1},
+                         headers={"User-Agent": "voice-diary/1.0 (self-hosted journal)", "Accept-Language": lang})
+        finally:
+            _place_last = time.monotonic()
+    r.raise_for_status()
+    a = r.json().get("address") or {}
+    city = next((a[k] for k in ("city", "town", "village", "suburb", "county", "state_district") if a.get(k)), None)
+    name = ", ".join(x for x in (city, a.get("state")) if x) or None
+    if len(_places) > 5000:  # shortcut: forgets everything when full; a few KB, fine for one family's diary
+        _places.clear()
+    _places[key] = name
+    return name

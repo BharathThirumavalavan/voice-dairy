@@ -1,4 +1,4 @@
-import { Suspense, lazy, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
@@ -22,6 +22,7 @@ import { SupportCard } from '../components/SupportCard';
 import { DiaryPage } from '../components/DiaryPage';
 import { inCrisis } from '../lib/safety';
 import { toB64 } from '../lib/backup';
+import { placeName } from '../lib/place';
 import { memoryToMessage, memoryToText } from '../lib/shareText';
 
 const LocationPicker = lazy(() => import('../components/LocationPicker')); // Leaflet loads only when opened
@@ -46,9 +47,17 @@ async function shareFile(name: string, blob: Blob) {
 }
 
 export function MemoryDetail({ id }: { id: string }) {
-  const { t, locale } = useT();
+  const { t, locale, lang } = useT();
   const { memories, settings } = useAppState();
   const m = memories.find((x) => x.id === id);
+  const loc = m?.location;
+  // City and state for the recorded spot: looked up once per memory (and again if the app language changes), then saved.
+  useEffect(() => {
+    if (!m || !loc || (loc.area && loc.areaLang === lang)) return;
+    let live = true;
+    placeName(loc.lat, loc.lon, lang).then((area) => { if (live && area) updateMemory(m.id, { location: { ...loc, area, areaLang: lang } }); });
+    return () => { live = false; };
+  }, [m?.id, loc?.lat, loc?.lon, loc?.area, loc?.areaLang, lang]); // eslint-disable-line react-hooks/exhaustive-deps
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
@@ -191,7 +200,7 @@ export function MemoryDetail({ id }: { id: string }) {
           {m.location && (
             <a href={`https://www.openstreetmap.org/?mlat=${m.location.lat}&mlon=${m.location.lon}#map=16/${m.location.lat}/${m.location.lon}`}
               target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center no-underline">
-              <Chip tone="sand"><MapPin size={14} aria-hidden />{t('detail.location')}</Chip>
+              <Chip tone="sand"><MapPin size={14} aria-hidden />{m.location.area ?? t('detail.location')}</Chip>
             </a>
           )}
           {editing && (

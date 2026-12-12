@@ -425,3 +425,32 @@ def test_mobile_app_origins_get_cors_and_others_do_not():
         assert r.headers.get("access-control-allow-origin") == origin
     r = client.options("/api/health", headers={"Origin": "https://evil.example", "Access-Control-Request-Method": "POST"})
     assert "access-control-allow-origin" not in r.headers
+
+
+def test_place_name_is_city_and_state_in_the_apps_language(monkeypatch):
+    seen = {}
+
+    class R:
+        def raise_for_status(self): pass
+        def json(self): return {"address": {"city": "பெங்களூரு", "state": "கர்நாடகா", "country": "இந்தியா"}}
+
+    def get(url, params, headers, timeout):
+        seen.update(params=params, headers=headers)
+        return R()
+
+    monkeypatch.setattr(engines, "_place_last", 0.0)
+    monkeypatch.setattr(engines.http, "get", get)
+    engines._places.clear()
+    r = client.post("/api/place", json={"lat": 12.971599, "lon": 77.594566, "lang": "ta"})
+    assert r.json() == {"name": "பெங்களூரு, கர்நாடகா"}
+    assert (seen["params"]["lat"], seen["params"]["lon"]) == (12.97, 77.59)  # only ~1 km precision leaves the server
+    assert seen["headers"]["Accept-Language"] == "ta"
+    assert client.post("/api/place", json={"lat": 91, "lon": 0}).status_code == 422
+
+
+def test_place_lookup_failure_is_a_502(monkeypatch):
+    def get(*a, **k): raise RuntimeError("offline")
+    monkeypatch.setattr(engines, "_place_last", 0.0)
+    monkeypatch.setattr(engines.http, "get", get)
+    engines._places.clear()
+    assert client.post("/api/place", json={"lat": 10, "lon": 10}).status_code == 502

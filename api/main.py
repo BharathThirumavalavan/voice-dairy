@@ -126,6 +126,21 @@ class AnswerIn(BaseModel):
     today: str = Field(max_length=40)
 
 
+class PlaceIn(BaseModel):
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+    lang: str = Field(default="en", pattern=r"^[a-z]{2}$")
+
+
+@app.post("/api/place")  # POST: the location stays out of access logs
+def place(body: PlaceIn):
+    try:
+        return {"name": engines.place_name(body.lat, body.lon, body.lang)}
+    except Exception:
+        engines.log.warning("place lookup failed", exc_info=True)
+        raise HTTPException(502, "place lookup failed")
+
+
 @app.post("/api/answer")
 def answer(body: AnswerIn):
     return call_gemini("answer", engines.answer_gemini, body.question, [m.model_dump() for m in body.memories], body.replyLang, body.today)

@@ -25,7 +25,8 @@ export type Memory = {
   ai: AIResult;
   audioId?: string;
   durationSec?: number;
-  location?: { lat: number; lon: number }; // where it was recorded, if the user allowed location
+  // where it was recorded, if the user allowed location; area = "City, State" looked up once, in the app's language areaLang
+  location?: { lat: number; lon: number; area?: string; areaLang?: string };
   photos?: string[]; // blob ids in audioDb (see lib/photos.ts)
   favourite: boolean;
   // archived: off the timeline, still used by Ask. hidden: private, also kept from Ask and the AI.

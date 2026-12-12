@@ -89,7 +89,7 @@ export function parseBackup(data: unknown): Memory[] {
       audioId: typeof m.audioId === 'string' ? m.audioId : undefined,
       durationSec: typeof m.durationSec === 'number' ? m.durationSec : undefined,
       location: typeof m.location?.lat === 'number' && typeof m.location.lon === 'number'
-        && Math.abs(m.location.lat) <= 90 && Math.abs(m.location.lon) <= 180 ? { lat: m.location.lat, lon: m.location.lon } : undefined,
+        && Math.abs(m.location.lat) <= 90 && Math.abs(m.location.lon) <= 180 ? { lat: m.location.lat, lon: m.location.lon, area: str(m.location.area, 120) || undefined, areaLang: str(m.location.areaLang, 5) || undefined } : undefined,
       photos: strs(m.photos).filter((p) => p.startsWith('photo-') && p.length < 100).slice(0, 10),
       favourite: m.favourite === true,
       status: m.status === 'archived' || m.status === 'hidden' ? m.status : undefined,
