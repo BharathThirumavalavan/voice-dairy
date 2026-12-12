@@ -131,8 +131,9 @@ def details(text: str, lang: str, now: str = "", before: dict | None = None) -> 
     except Exception as e:
         engines.log.warning("Gemini details for the Writer failed: %s", type(e).__name__)
         seen = {k: v for k, v in (before or {}).items() if k != "tags"}
-        if not all(mentions(text, w) for w in words_of(seen.get("title"))):
-            seen["title"] = ""
+        still_told = lambda words: all(mentions(text, w) for w in words_of(words))
+        seen |= {k: seen[k] if still_told(seen.get(k)) else None for k in ("title", "place") if k in seen}
+        seen["people"] = [p for p in seen.get("people") or [] if still_told(p)]
     seen.pop("followUps", None)
     reminders = seen.pop("reminders", None) or []
     place = seen.get("place")
