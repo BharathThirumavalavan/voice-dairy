@@ -65,15 +65,17 @@ On Android Chrome, use "Add to Home screen" to install it as an app (needs HTTPS
 | Encrypted backup | Settings → *Back up (encrypted)* saves memories and photos in one file, locked with a password you choose (AES-256-GCM, key from PBKDF2-SHA256 with 310,000 rounds, all in the browser). *Restore from backup* asks for the password; older unencrypted backups still restore. With hidden memories, both exports ask for the PIN first. |
 | Crisis care | A memory or question about wanting to die or self-harm (English, Hindi, Tamil, Tanglish) stays on the phone: it isn't sent to Gemini, gets no follow-up questions, and shows free helplines to tap and call: Tele-MANAS 14416, Elderline 14567, emergency 112. |
 | Voice problems | Silence, noise, no connection, microphone blocked, unsupported browser and unfinished drafts each get a clear message, a retry, and a "type instead" option. Recordings are kept as drafts until you save or discard. |
-| Read-aloud voice | **DhVaani-0.5** (ARTPARK-IISc, 27 Indian languages) runs in the `tts` container and streams each sentence as soon as it's ready; common prompts are pre-generated and cached. It works out of the box, with no token or key. |
+| Read-aloud voice | **Sarvam** (`bulbul:v3`) when `SARVAM_API_KEY` is set. Otherwise, or when Sarvam fails, **DhVaani-0.5** (ARTPARK-IISc, 27 Indian languages) runs in the `tts` container and streams each sentence as soon as it's ready; common prompts are pre-generated and cached. It works out of the box, with no token or key. |
 | Accessibility | 18px base text, Normal / Large / Extra-large text sizes, tap targets of 56px or more, high contrast, dark theme, read-aloud prompts, keyboard and screen-reader labels. |
 
 ## How speech works
 
 ![How speech works: record, transcribe, confirm, understand, save](docs/speech-flow.svg)
 
-- **Wispr Flow** is the primary engine for transcription and language detection (`api/engines.py`, `transcribe_wispr`). The Wispr Flow API is invite-only, and **this integration hasn't been tested against a live key yet**: we're waiting for API access. It follows the documented REST contract (`POST /api/v1/dash/api`, base64 16 kHz WAV, `language` candidates, response `text` + `detected_language`). Set `WISPR_FLOW_API_KEY` in `.env` to turn it on.
-- **Fallback:** `faster-whisper small` runs locally inside the `api` container. It needs no key and sends nothing to third parties.
+- **Sarvam** (`saaras:v4`) is the primary engine for transcription and language detection. It writes English words in English letters inside Tamil speech. Set `SARVAM_API_KEY` in `.env` to turn it on.
+- **First fallback:** Google's `gemini-transcribe-1`, when `GEMINI_API_KEY` is set and Sarvam fails or has no key.
+- **Last resort:** `faster-whisper small` runs locally inside the `api` container. It's also the only engine when no key is set, and then no recording leaves the server.
+- Clips with no speech in them are dropped on the server, so silence and room noise are never sent out.
 - The interface always says which engine transcribed a memory.
 - **Tanglish:** Whisper hears Tanglish as English and garbles it, so the server gives it a short Tanglish example to keep romanised Tamil words as spoken ("office la romba nalla day") and reports the language as Tamil.
 - **Gemini (optional):** `POST /api/analyze` sends only the confirmed text (never audio) to Gemini with a fixed JSON schema. If a model is overloaded or silent for 2.5 s it tries `gemini-3.5-flash-lite` → `gemini-2.5-flash` → `gemini-3.8-flash`; if all fail, on-device rules are used. Analysis starts while the confirm screen reads your words back, so it's usually ready when you say yes. A memory makes at most 2 Gemini calls (script fix + analysis), however long it is.
@@ -110,7 +112,8 @@ docker-compose.yml
 
 ```bash
 cd web && npm install && npm test                          # understanding, date ranges, spoken yes/no in 8 languages, PIN, backup encryption, crisis phrases
-docker compose run --rm --no-deps api python -m pytest -q  # API: silence, Wispr fallback, input validation, Gemini prompts, number removal, no input echo
+docker compose run --rm --no-deps api python -m pytest -q  # API: silence, engine fallback, input validation, Gemini prompts, number removal, no input echo
+docker compose run --rm --no-deps -v ./tts:/tts -w /tts api python -m pytest -q  # voice: Sarvam, caching, DhVaani fallback
 ```
 
 ## Evaluation
@@ -161,9 +164,9 @@ Under a burst of 36 Gemini calls in a row, some calls passed the 6 s limit and f
 
 ## Known limitations (honest list)
 
-- **Mixed-language accuracy:** the local `small` model handles clear Tamil well, but Tamil + English may come out in Tamil script or be partly wrong. That's why every transcript must be confirmed and can be edited. Wispr Flow should do better once a key is available.
+- **Mixed-language accuracy:** the local `small` model handles clear Tamil well, but Tamil + English may come out in Tamil script or be partly wrong. That's why every transcript must be confirmed and can be edited. Sarvam handles mixed speech much better when its key is set.
 - **CPU speed:** the local model takes a few seconds per recording on a laptop. Set `WHISPER_MODEL=base` for faster but less accurate results.
-- **Live text** while recording uses the browser's speech service; in Chrome this sends audio to Google. The saved transcript, and *Speak to type*, come from our own server.
+- **Live text** while recording uses the browser's speech service; in Chrome this sends audio to Google. The saved transcript, and *Speak to type*, come through our own server.
 - **Without Gemini** the on-device labelling rules only know English, Tanglish and Tamil words, so a Hindi memory gets almost no feelings or category.
 - **Rate limits** are per IP address. Behind Docker Desktop all visitors can appear as one address and share a single limit.
 - **Interface languages:** only English and Tamil are built in. For other detected languages, speech works but the interface stays in English.

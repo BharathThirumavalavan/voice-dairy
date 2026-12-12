@@ -1,4 +1,4 @@
-"""Speech engines: Wispr Flow (when WISPR_FLOW_API_KEY is set) with a local faster-whisper fallback."""
+"""Speech engines: Sarvam, then Gemini Transcribe (each when its key is set), then local faster-whisper."""
 import base64
 import io
 import json
@@ -15,11 +15,16 @@ from functools import lru_cache
 import httpx
 import numpy as np
 
-http = httpx.Client()  # one keep-alive pool: Wispr/Gemini calls skip a TLS handshake each time
+http = httpx.Client()  # one keep-alive pool: Sarvam/Gemini calls skip a TLS handshake each time
 
 log = logging.getLogger("engines")
 
-WISPR_URL = "https://platform-api.wisprflow.ai/api/v1/dash/api"
+SARVAM_URL = "https://api.sarvam.ai/speech-to-text"
+SARVAM_MODEL = "saaras:v4"
+SARVAM_MAX_S = 28
+GOOGLE_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
+GOOGLE_MODEL = "gemini-transcribe-1"
+CLOUD_TIMEOUT_S = 8
 DEFAULT_LANGS = ["ta", "en", "hi", "te", "kn", "bn", "mr"]
 SILENCE_PEAK = 0.005  # peak amplitude (0..1) below which we treat the clip as silence; Whisper still reads speech at 0.005, VAD drops noise
 MAX_AUDIO_S = 240  # the app sends ~10 s clips; a resumed draft goes whole, and Whisper runs ~0.6x real time (240 s -> ~145 s), under nginx's 300 s timeout
@@ -33,12 +38,15 @@ class AudioTooLong(AudioError):
     """Over MAX_AUDIO_S: answered with 413, so the app can tell it from an unreadable file."""
 
 
-def wispr_key() -> str:
-    return os.getenv("WISPR_FLOW_API_KEY", "").strip()
+def cloud_engines() -> list[tuple]:
+    """The outside speech services that have a key, in the order they are tried. Google is often briefly overloaded, so it gets two turns."""
+    google = ("google", transcribe_google, gemini_key())
+    services = [("sarvam", transcribe_sarvam, os.getenv("SARVAM_API_KEY", "").strip()), google, google]
+    return [service for service in services if service[2]]
 
 
 def engine_name() -> str:
-    return "wispr" if wispr_key() else "local"
+    return next((name for name, _, _ in cloud_engines()), "local")
 
 
 def decode_audio(data: bytes) -> np.ndarray:
@@ -119,26 +127,72 @@ def _transcribe(samples: np.ndarray, langs: list[str] | None, prefer: str | None
     if samples.size == 0 or float(np.max(np.abs(samples))) < SILENCE_PEAK:
         return silent_result(engine_name())
     candidates = langs or DEFAULT_LANGS
-    if wispr_key():
+    services = cloud_engines()
+    if services and not has_speech(samples):
+        return silent_result(engine_name())
+    for name, run, key in services:
         try:
-            return transcribe_wispr(to_wav(samples), candidates)
-        except Exception as e:  # network, auth, quota: never lose the recording, fall back
-            log.warning("Wispr Flow failed, using local engine: %s", e)
-            result = transcribe_local(samples, candidates, prefer, context)
-            result["fallbackReason"] = "wispr_unavailable"
-            return result
-    return transcribe_local(samples, candidates, prefer, context)
+            result = run(samples, prefer if prefer in candidates else None, key)
+            break
+        except Exception as e:
+            log.warning("%s failed, trying the next engine: %s", name, e)
+    else:
+        result = transcribe_local(samples, candidates, prefer, context)
+    if services and result["engine"] != services[0][0]:
+        result["fallbackReason"] = f"{services[0][0]}_unavailable"
+    return result
 
 
-def transcribe_wispr(wav: bytes, candidates: list[str]) -> dict:
-    body = {"audio": base64.b64encode(wav).decode(), "language": candidates}
-    r = http.post(WISPR_URL, json=body, headers={"Authorization": f"Bearer {wispr_key()}"}, timeout=60)
+def has_speech(samples: np.ndarray) -> bool:
+    from faster_whisper.vad import get_speech_timestamps
+
+    return bool(get_speech_timestamps(samples))
+
+
+def split_at_quiet(samples: np.ndarray, max_s: int) -> list[np.ndarray]:
+    """Pieces of at most max_s seconds, each cut at the quietest moment of its last 5 seconds."""
+    limit, search, window = max_s * 16000, 5 * 16000, 1600
+    pieces = []
+    while samples.size > limit:
+        loudness = np.abs(samples[limit - search:limit]).reshape(-1, window).mean(axis=1)
+        cut = limit - search + int(loudness.argmin()) * window + window // 2
+        pieces.append(samples[:cut])
+        samples = samples[cut:]
+    return [*pieces, samples]
+
+
+def transcribe_sarvam(samples: np.ndarray, prefer: str | None, key: str) -> dict:
+    known = prefer if samples.size < SHORT_CLIP_S * 16000 else None
+    form = {"model": SARVAM_MODEL, "mode": "codemix", "language_code": f"{known}-IN" if known else "unknown"}
+    replies = []
+    for piece in split_at_quiet(samples, SARVAM_MAX_S):
+        r = http.post(SARVAM_URL, data=form, files={"file": ("clip.wav", to_wav(piece), "audio/wav")},
+                      headers={"api-subscription-key": key}, timeout=CLOUD_TIMEOUT_S)
+        r.raise_for_status()
+        replies.append(r.json())
+    text = " ".join(t for reply in replies if (t := reply["transcript"].strip()))
+    return {"text": text, "detectedLanguage": (replies[0].get("language_code") or "")[:2] or None, "engine": "sarvam",
+            "words": [], "silent": not text, "languageProb": replies[0].get("language_probability")}
+
+
+def transcribe_google(samples: np.ndarray, prefer: str | None, key: str) -> dict:
+    audio = {"type": "audio", "data": base64.b64encode(to_wav(samples)).decode(), "mime_type": "audio/wav"}
+    r = http.post(GOOGLE_URL, json={"model": GOOGLE_MODEL, "input": [audio]}, headers={"x-goog-api-key": key}, timeout=CLOUD_TIMEOUT_S)
     r.raise_for_status()
-    data = r.json()
-    text = (data.get("text") or "").strip()
-    # Wispr returns no confidence scores, so no words are flagged as unsure.
-    return {"text": text, "detectedLanguage": (data.get("detected_language") or "")[:2].lower() or None,  # "ta-IN" -> "ta"
-             "engine": "wispr", "words": [], "silent": not text}
+    reply = r.json()
+    if reply["status"] != "completed":
+        raise RuntimeError(f"transcription {reply['status']}")
+    text = " ".join(c["text"].strip() for step in reply.get("steps", []) for c in step.get("content", []) if c.get("text")).strip()
+    return {"text": text, "detectedLanguage": script_language(text, prefer), "engine": "google", "words": [], "silent": not text}
+
+
+def script_language(text: str, prefer: str | None) -> str | None:
+    """The language whose script the text mostly uses; prefer decides between languages that share one (Hindi, Marathi)."""
+    if not text:
+        return None
+    letters = {lang: len(re.findall(f"[{block}]", text)) for lang, (_, block) in SCRIPTS.items()}
+    best = max(letters, key=lambda lang: (letters[lang], lang == prefer))
+    return best if letters[best] else "en"
 
 
 _model_lock = threading.Lock()

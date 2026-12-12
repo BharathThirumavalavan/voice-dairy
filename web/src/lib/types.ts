@@ -1,4 +1,5 @@
-export type Engine = 'wispr' | 'local' | 'device' | 'browser' | 'typed';
+export type SpeechEngine = 'sarvam' | 'google' | 'local';
+export type Engine = SpeechEngine | 'device' | 'browser' | 'typed';
 
 export type FollowUp = { question: string; answer: string; audioId?: string };
 
@@ -54,7 +55,7 @@ export type Draft = { audioId: string; durationSec: number; createdAt: string };
 export type TranscribeResult = {
   text: string;
   detectedLanguage: string | null;
-  engine: 'wispr' | 'local' | 'device'; // device: whisper.cpp on the phone, when the server can't be reached
+  engine: SpeechEngine | 'device'; // device: whisper.cpp on the phone, when the server can't be reached
   words: { w: string; p: number }[];
   silent: boolean;
   languageProb?: number;
