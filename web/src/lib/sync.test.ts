@@ -210,7 +210,7 @@ describe('the Writer', () => {
     const app = await standardApp([memory('a')]);
     const changed = [writerChanges('a', (m) => ({ ...m, originalTranscript: 'corrected' })), writerChanges('new', (m) => m)];
     server.log.length = 0;
-    await app.applyWriterReply(reply({ changed, added: 'new' }));
+    await app.applyWriterReply(reply({ changed: [...changed, changed[1]], added: 'new' }));
     expect(app.getState().memories.find((m) => m.id === 'a')!.originalTranscript).toBe('corrected');
     expect(onPhone(app)).toEqual(['a', 'new']);
     expect(await app.flushChanges()).toBe(true);

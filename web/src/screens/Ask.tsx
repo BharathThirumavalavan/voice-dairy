@@ -15,6 +15,7 @@ import { inCrisis } from '../lib/safety';
 import { SupportCard } from '../components/SupportCard';
 import { TalkPill } from '../components/TalkPill';
 import { apiUrl } from '../lib/api';
+import { diaryMode, modeHeader } from '../lib/diaryApi';
 import { openWriter, useWriterOpen } from './Writer';
 
 /** Where the memory was recorded, for Gemini: town and city in English. Not the other alternates: GeoNames lists
@@ -69,12 +70,13 @@ export function Ask() {
     let text: string;
     let matches: Memory[];
     try {
+      if (diaryMode() === 'private') throw new Error('answered on the phone');
       // AI answer grounded only in saved memories: local matches first, then the most recent ones.
       // The memories just talked about come first too, so a follow-up ("who was with me?") can find them.
       const first = [...new Set([...local.matches, ...recent.flatMap((x) => x.matches)])];
-      const pool = [...first, ...memories.filter((m) => !first.includes(m))].slice(0, 80);
+      const pool = [...first, ...memories.filter((m) => !first.includes(m))].filter((m) => !inCrisis(`${m.ai.title} ${textOf(m)}`)).slice(0, 80);
       const res = await fetch(apiUrl('/api/answer'), {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        method: 'POST', headers: { 'Content-Type': 'application/json', ...modeHeader() },
         body: JSON.stringify({
           question: q, replyLang: settings.speechLang, today: new Date().toDateString(),
           earlier: recent.map((x) => ({ question: x.question.slice(0, 500), answer: x.text.slice(0, 800) })),

@@ -120,6 +120,7 @@ function adopt(stored: StoredMemory[], ledger: Ledger) {
     if (!mine && removed.has(memory.id)) continue;
     const next = mine ? merge(mine, memory, seen?.parts) : memory;
     if (!mine || !same(partsOf(next), partsOf(mine))) changed.push(next);
+    phone.set(memory.id, next);
   }
   if (changed.length) keepMemories(changed);
 }
