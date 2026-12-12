@@ -479,15 +479,12 @@ export function RecordFlow() {
                 <p className="m-0 text-sm text-muted">{t('confirm.wisprTip')}</p>
               </>
             ) : (
-              <div className="flex items-start gap-2">
-              <p className="m-0 flex-1 text-[1.375rem] leading-relaxed font-medium">
+              <p className="m-0 text-[1.375rem] leading-relaxed font-medium">
                 {words.length ? words.map((w, i) => w.p < UNSURE_P ? (
                   <button key={i} onClick={() => { setFixIdx(i); setFixValue(w.w); }}
                     className="mx-0.5 rounded-md bg-mark px-1 font-semibold text-mark-ink underline decoration-wavy decoration-[#C99400] underline-offset-[5px] cursor-pointer">{w.w}</button>
                 ) : <span key={i}>{w.w} </span>) : text}
               </p>
-              <ReadAloud text={text} />
-              </div>
             )}
             {audio && <div className="border-t border-line pt-3.5"><AudioPlayer blob={audio.blob} compact /></div>}
           </Card>
@@ -518,7 +515,7 @@ export function RecordFlow() {
             <Label>{t('reflect.understood')}</Label>
             <input value={ai.title} onChange={(e) => setAi({ ...ai, title: e.target.value })} aria-label={t('reflect.titleLabel')}
               className="rise rounded-xl border-[1.5px] border-transparent bg-transparent px-1 text-[1.375rem] font-bold text-ink outline-none hover:border-line focus:border-primary [--d:120ms]" />
-            <p className="rise m-0 text-base text-body [--d:200ms]">{summarize(text)}</p>
+            {summarize(text) && <p className="rise m-0 text-base text-body [--d:200ms]">{summarize(text)}</p>}
             <div className="rise-kids flex flex-wrap gap-2 [--d:280ms]">
               {(showAllEmotions ? EMOTIONS : ai.emotions).map((e) => (
                 <button key={e} aria-pressed={ai.emotions.includes(e)} onClick={() => setAi({ ...ai, emotions: ai.emotions.includes(e) ? ai.emotions.filter((x) => x !== e) : [...ai.emotions, e] })}
@@ -617,13 +614,13 @@ export function RecordFlow() {
               {ai.people.map((p) => <Chip key={p} tone="lav">{p}</Chip>)}
             </div>
             <div className="border-t border-line pt-3">
-              <div className="flex items-center justify-between gap-2"><Label>{t('review.whatYouSaid')}</Label><ReadAloud text={text} /></div>
+              <Label>{t('review.whatYouSaid')}</Label>
               <p className="m-0 mt-1 text-[1.0625rem]">{text}</p>
             </div>
             {answers.map((a) => (
               <div key={a.question}><Label>{t('review.followUp')}</Label><p className="m-0 mt-1 text-[0.9375rem] text-muted">{a.question}</p><p className="m-0 text-[1.0625rem]">{a.answer}</p></div>
             ))}
-            <div className="rounded-2xl bg-soft px-3.5 py-3"><Label>{t('review.summary')}</Label><p className="m-0 mt-1 text-base text-body">{summarize(text)}</p></div>
+            {summarize(text) && <div className="rounded-2xl bg-soft px-3.5 py-3"><Label>{t('review.summary')}</Label><p className="m-0 mt-1 text-base text-body">{summarize(text)}</p></div>}
           </Card>
           </div>
           <div className={actions}>

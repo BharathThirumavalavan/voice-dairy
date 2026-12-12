@@ -253,6 +253,15 @@ def is_stock_phrase(text: str) -> bool:
     return " ".join(w.strip(PUNCT) for w in text.lower().replace(",", " ").split()).strip() in STOCK_PHRASES
 
 
+def drop_stock_ending(text: str, words: list) -> tuple[str, list]:
+    """A stock line can also end a real sentence's segment: "…பிடித்து இருக்கிறது. நன்றி." Only the clip's last sentence is
+    dropped, where Whisper fills the trailing silence; a stock line said mid-clip stays."""
+    *rest, last = re.split(r"(?<=[.!?।])\s+", text)
+    if not rest or not is_stock_phrase(last):
+        return text, words
+    return " ".join(rest), words[:max(len(words) - len(last.split()), 0)]
+
+
 def transcribe_local(samples: np.ndarray, candidates: list[str], prefer: str | None = None, context: str | None = None) -> dict:
     model = local_model()
     if prefer in candidates and samples.size < SHORT_CLIP_S * 16000:
@@ -277,7 +286,7 @@ def transcribe_local(samples: np.ndarray, candidates: list[str], prefer: str | N
     # compression_ratio > 2.4 is Whisper looping ("ரா ரா ரா…" on clipped, noisy audio: 5.5); clean Tamil peaks at 1.9.
     segments = [s for s in segments if not is_stock_phrase(s.text) and s.compression_ratio <= LOOP_RATIO]
     words = [{"w": native_script(w.word.strip(), lang), "p": round(w.probability, 3)} for s in segments for w in (s.words or []) if w.word.strip()]
-    text = native_script(" ".join(s.text.strip() for s in segments).strip(), lang)
+    text, words = drop_stock_ending(native_script(" ".join(s.text.strip() for s in segments).strip(), lang), words)
     n = max(len(segments), 1)
     detected = lang
     if lang == "en" and "ta" in candidates and is_tanglish(text):

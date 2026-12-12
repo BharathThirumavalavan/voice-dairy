@@ -8,7 +8,7 @@ import { AudioPlayer } from '../components/AudioPlayer';
 import { Button, Card, Chip, ConfirmSheet, EmotionChip, IconButton, Label, Sheet, fmtDuration, toast } from '../components/ui';
 import { stickyFooter, stickyHeader } from '../components/Layout';
 import { getAudio } from '../lib/audioDb';
-import { EMOTIONS, textOf } from '../lib/memoryAI';
+import { EMOTIONS, summarize, textOf } from '../lib/memoryAI';
 import { navigate } from '../lib/router';
 import { deleteMemory, deleteRecording, updateMemory, useAppState } from '../lib/store';
 import type { Memory, TranscribeResult } from '../lib/types';
@@ -17,7 +17,6 @@ import { TranscribeError, fixScript } from '../lib/transcribe';
 import { transcribeRecording } from '../lib/longAudio';
 import { hasPin, useUnlocked } from '../lib/pin';
 import { PinSheet } from '../components/PinSheet';
-import { ReadAloud } from '../components/ReadAloud';
 import { Photos } from '../components/Photos';
 import { SupportCard } from '../components/SupportCard';
 import { DiaryPage } from '../components/DiaryPage';
@@ -90,10 +89,11 @@ export function MemoryDetail({ id }: { id: string }) {
   const text = textOf(m);
   const diary = settings.diaryStyle && !editing; // editing always uses the plain form
   const when = new Date(m.memoryDate).toLocaleString(locale, { dateStyle: 'full', timeStyle: 'short' });
-  const summary = (
+  const short = summarize(text);
+  const summary = short && (
     <section className="flex flex-col gap-1.5">
       <Label>{t('review.summary')}</Label>
-      <p className="m-0 text-base leading-relaxed text-body">{m.ai.summary}</p>
+      <p className="m-0 text-base leading-relaxed text-body">{short}</p>
     </section>
   );
   const original = m.editedTranscript && !editing && (
@@ -216,26 +216,20 @@ export function MemoryDetail({ id }: { id: string }) {
         <>
           <DiaryPage date={when} corner={m.ai.place} className="min-h-[75dvh]"><p className="m-0 whitespace-pre-line">{text}</p></DiaryPage>
           {original}
-          <div className="flex items-center gap-2">
-            {!m.status && <Button onClick={() => navigate(`/book/${m.id}`)}><BookOpen size={18} aria-hidden />{t('book.open')}</Button>}
-            <ReadAloud text={text} />
-          </div>
-          <Card className="p-4">{summary}</Card>
+          {!m.status && <Button onClick={() => navigate(`/book/${m.id}`)}><BookOpen size={18} aria-hidden />{t('book.open')}</Button>}
+          {summary && <Card className="p-4">{summary}</Card>}
         </>
       ) : (
       <Card className="flex flex-col gap-3 p-4">
       <section className="flex flex-col gap-1.5">
-        <div className="flex items-center justify-between gap-2">
-          <Label>{m.editedTranscript && !editing ? t('detail.edited') : t('review.whatYouSaid')}</Label>
-          {!editing && <ReadAloud text={text} />}
-        </div>
+        <Label>{m.editedTranscript && !editing ? t('detail.edited') : t('review.whatYouSaid')}</Label>
         {editing ? (
           <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={5} aria-label={t('review.whatYouSaid')}
             className="w-full rounded-2xl border-[1.5px] border-line-strong bg-surface p-3.5 text-lg text-ink outline-none focus:border-primary" />
         ) : <p className="m-0 text-lg leading-relaxed">{text}</p>}
         {original}
       </section>
-        <div className="border-t border-line pt-3">{summary}</div>
+        {summary && <div className="border-t border-line pt-3">{summary}</div>}
       </Card>
       )}
 

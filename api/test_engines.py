@@ -299,6 +299,14 @@ def test_whispers_stock_lines_are_dropped_only_as_a_whole_segment():
     assert not engines.is_stock_phrase("")
 
 
+def test_a_stock_line_ending_a_clip_is_dropped():
+    w = [{"w": x, "p": 0.9} for x in "எனக்கு பிடிக்கும். நன்றி.".split()]
+    assert engines.drop_stock_ending("எனக்கு பிடிக்கும். நன்றி.", w) == ("எனக்கு பிடிக்கும்.", w[:2])
+    assert engines.drop_stock_ending("Doctor said thank you. Then I left.", [])[0] == "Doctor said thank you. Then I left."
+    assert engines.drop_stock_ending("நன்றி.", [])[0] == "நன்றி."  # the whole clip: whole-segment rule decides
+    assert engines.drop_stock_ending("", []) == ("", [])
+
+
 def test_prefer_must_be_a_two_letter_code():
     assert client.post("/api/transcribe", json={"audio": b64(np.zeros(160)), "prefer": "TAMIL"}).status_code == 422
 

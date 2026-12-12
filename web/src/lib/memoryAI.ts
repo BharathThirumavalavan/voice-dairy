@@ -102,9 +102,12 @@ export function makeTitle(category: string | null, emotions: string[], uiLang: s
 
 export const sentences = (text: string) => text.split(/(?<=[.!?।])\s+/).filter(Boolean);
 
-/** First one or two sentences of the user's own words — a summary that can't invent anything. */
+/** First one or two sentences of the user's own words — a summary that can't invent anything. Empty when that would be
+ *  most of the memory anyway: a short memory shown twice, once as "what you said" and again as its "summary". */
 export function summarize(text: string): string {
-  const s = sentences(text.replace(/\s+/g, ' ').trim()).slice(0, 2).join(' ');
+  const all = text.replace(/\s+/g, ' ').trim();
+  const s = sentences(all).slice(0, 2).join(' ');
+  if (s.length > 0.8 * all.length) return '';
   return s.length > 220 ? s.slice(0, 217).trimEnd() + '…' : s;
 }
 
