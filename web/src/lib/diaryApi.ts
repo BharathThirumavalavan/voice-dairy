@@ -67,7 +67,6 @@ const json = async <T>(method: string, path: string, body?: unknown): Promise<T>
 const at = (id: string) => encodeURIComponent(id);
 
 export const createDiary = () => json<{ secret: string }>('POST', '/api/diary');
-export const deleteDiary = () => call('DELETE', '/api/diary');
 export const listMemories = () => json<{ memories: StoredMemory[] }>('GET', '/api/memories');
 export const putMemory = (memory: Memory, baseVersion: number | null) =>
   json<{ version: number }>('PUT', `/api/memories/${at(memory.id)}`, { memory, baseVersion });

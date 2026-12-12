@@ -275,7 +275,7 @@ def test_words_go_only_after_confirm_and_from_everywhere(ask, store, client, gem
     assert m["editedTranscript"] == "Went to Kavya's wedding. Kavya wore a red saree."
     assert [f["answer"] for f in m["followUps"]] == ["He is fine.", "Payasam was good."]
 
-    assert done["proposal"]["kind"] == "recording" and done["proposal"]["fileId"] == "audio-w" and "recording" in done["reply"]
+    assert done["proposal"]["kind"] == "recording" and done["proposal"]["fileId"] == "audio-w" and "your voice" in done["reply"].lower()
     assert client.post(f"/api/writer/proposals/{p['id']}/confirm").status_code == 410
     assert store.deleted_files == []
     last = client.post(f"/api/writer/proposals/{done['proposal']['id']}/confirm").json()

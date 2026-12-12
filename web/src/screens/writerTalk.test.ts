@@ -7,7 +7,7 @@ import { speak } from '../lib/tts';
 import type { Memory } from '../lib/types';
 import { type Told, createWriterTalk } from './writerTalk';
 
-vi.mock('../lib/sync', () => ({ flushChanges: vi.fn(), applyWriterReply: vi.fn(), attachVoice: vi.fn() }));
+vi.mock('../lib/sync', () => ({ flushChanges: vi.fn(), applyWriterReply: vi.fn(), attachVoice: vi.fn(), recheckServer: vi.fn() }));
 vi.mock('../lib/tts', () => ({ speak: vi.fn(async () => {}), stopSpeaking: vi.fn() }));
 vi.mock('../lib/reminders', () => ({ localNow: () => '2026-12-13T10:00 Sunday', setReminder: vi.fn() }));
 vi.mock('../lib/longAudio', () => ({ transcribeRecording: vi.fn() }));

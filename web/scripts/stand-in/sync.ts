@@ -28,3 +28,5 @@ export async function attachVoice(memoryId: string, voice: { blob: Blob; duratio
   updateMemory(memoryId, { audioId, durationSec: voice.durationSec });
   return getState().memories.find((m) => m.id === memoryId)!;
 }
+
+export const recheckServer = () => {};

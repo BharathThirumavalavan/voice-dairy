@@ -145,8 +145,8 @@ class PlaceIn(BaseModel):
 def place(body: PlaceIn):
     try:
         return {"name": engines.place_name(body.lat, body.lon, body.lang)}
-    except Exception:
-        engines.log.warning("place lookup failed", exc_info=True)
+    except Exception as e:
+        engines.log.warning("place lookup failed: %s", type(e).__name__)
         raise HTTPException(502, "place lookup failed")
 
 
