@@ -15,6 +15,7 @@ import { inCrisis } from '../lib/safety';
 import { SupportCard } from '../components/SupportCard';
 import { TalkPill } from '../components/TalkPill';
 import { apiUrl } from '../lib/api';
+import { diaryMode, modeHeader } from '../lib/diaryApi';
 import { openWriter, useWriterOpen } from './Writer';
 
 type Turn = { id: number; question: string; text: string; matches: Memory[]; rated?: boolean; support?: boolean };
@@ -51,10 +52,11 @@ export function Ask() {
     let text: string;
     let matches: Memory[];
     try {
+      if (diaryMode() === 'private') throw new Error('answered on the phone');
       // AI answer grounded only in saved memories: local matches first, then the most recent ones.
-      const pool = [...local.matches, ...memories.filter((m) => !local.matches.includes(m))].slice(0, 80);
+      const pool = [...local.matches, ...memories.filter((m) => !local.matches.includes(m))].filter((m) => !inCrisis(`${m.ai.title} ${textOf(m)}`)).slice(0, 80);
       const res = await fetch(apiUrl('/api/answer'), {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        method: 'POST', headers: { 'Content-Type': 'application/json', ...modeHeader() },
         body: JSON.stringify({
           question: q, replyLang: settings.speechLang, today: new Date().toDateString(),
           memories: pool.map((m) => ({
