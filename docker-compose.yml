@@ -11,7 +11,10 @@ services:
         condition: service_healthy
 
   api:
-    build: ./api
+    build:
+      context: ./api
+      args:
+        WHISPER_MODEL: ${WHISPER_MODEL:-large-v3-turbo}  # built into the image, so a restart never downloads it again
     restart: unless-stopped
     env_file:
       - path: .env
@@ -22,7 +25,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 6
-      start_period: 60s
+      start_period: 300s  # large-v3-turbo takes minutes to load on a cold start; small takes seconds
 
   # DhVaani-0.5 voice. Healthy as soon as it serves /health; the model itself may still be
   # downloading/loading (status "loading"), or absent without HF_TOKEN (status "no_token").

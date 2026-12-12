@@ -38,24 +38,35 @@ class AudioTooLong(AudioError):
     """Over MAX_AUDIO_S: answered with 413, so the app can tell it from an unreadable file."""
 
 
-def speech_choice() -> str:
+def speech_choice(asked: str | None = None) -> str:
+    """The engine for one request. SPEECH_ENGINE is the server's default; with "whisper" no recording may leave the server,
+    so a request asking for sarvam still gets whisper. With "sarvam", the app's Settings may pick either per request."""
     choice = os.getenv("SPEECH_ENGINE", "").strip().lower() or "sarvam"
     if choice not in ("sarvam", "whisper"):
         raise ValueError(f"SPEECH_ENGINE must be sarvam or whisper, not {choice!r}")
-    return choice
+    return choice if choice == "whisper" or asked not in ("sarvam", "whisper") else asked
 
 
-def cloud_engines() -> list[tuple]:
+def speech_engines() -> list[str]:
+    """What the app's Settings can offer. "sarvam" is the online chain (Sarvam, then Google): offered when it is allowed and has a key."""
+    return ["sarvam", "whisper"] if cloud_engines("sarvam") else ["whisper"]
+
+
+def sarvam_key() -> str:
+    return os.getenv("SARVAM_API_KEY", "").strip()
+
+
+def cloud_engines(asked: str | None = None) -> list[tuple]:
     """The outside speech services that have a key, in the order they are tried. Google is often briefly overloaded, so it gets two turns."""
-    if speech_choice() == "whisper":
+    if speech_choice(asked) == "whisper":
         return []
     google = ("google", transcribe_google, gemini_key())
-    services = [("sarvam", transcribe_sarvam, os.getenv("SARVAM_API_KEY", "").strip()), google, google]
+    services = [("sarvam", transcribe_sarvam, sarvam_key()), google, google]
     return [service for service in services if service[2]]
 
 
-def engine_name() -> str:
-    return next((name for name, _, _ in cloud_engines()), "local")
+def engine_name(asked: str | None = None) -> str:
+    return next((name for name, _, _ in cloud_engines(asked)), "local")
 
 
 def decode_audio(data: bytes) -> np.ndarray:
@@ -116,11 +127,12 @@ def silent_result(engine: str) -> dict:
     return {"text": "", "detectedLanguage": None, "engine": engine, "words": [], "silent": True}
 
 
-def transcribe(audio: bytes, langs: list[str] | None, prefer: str | None = None, context: str | None = None) -> dict:
+def transcribe(audio: bytes, langs: list[str] | None, prefer: str | None = None, context: str | None = None,
+               engine: str | None = None) -> dict:
     t0 = time.monotonic()
     samples = decode_audio(audio)
     # English-word script fix is not done here: per clip it cost a Gemini call every 5 s. The app calls /api/fix-script once per memory.
-    result = _transcribe(samples, langs, prefer, context)
+    result = _transcribe(samples, langs, prefer, context, engine)
     # Metadata only — never log what the user said.
     peak = float(np.max(np.abs(samples))) if samples.size else 0.0
     rms = float(np.sqrt(np.mean(samples**2))) if samples.size else 0.0
@@ -132,13 +144,14 @@ def transcribe(audio: bytes, langs: list[str] | None, prefer: str | None = None,
     return result
 
 
-def _transcribe(samples: np.ndarray, langs: list[str] | None, prefer: str | None = None, context: str | None = None) -> dict:
+def _transcribe(samples: np.ndarray, langs: list[str] | None, prefer: str | None = None, context: str | None = None,
+                engine: str | None = None) -> dict:
     if samples.size == 0 or float(np.max(np.abs(samples))) < SILENCE_PEAK:
-        return silent_result(engine_name())
+        return silent_result(engine_name(engine))
     candidates = langs or DEFAULT_LANGS
-    services = cloud_engines()
+    services = cloud_engines(engine)
     if services and not has_speech(samples):
-        return silent_result(engine_name())
+        return silent_result(engine_name(engine))
     for name, run, key in services:
         try:
             result = run(samples, prefer if prefer in candidates else None, key)
@@ -218,7 +231,7 @@ def _load_model():
 
     # Half the cores: DhVaani (tts container) uses the other half, so neither starves the other.
     threads = int(os.getenv("WHISPER_THREADS") or 0) or max(1, (os.cpu_count() or 2) // 2)
-    return WhisperModel(os.getenv("WHISPER_MODEL") or "small", device="cpu", compute_type="int8", download_root="/models", cpu_threads=threads)
+    return WhisperModel(os.getenv("WHISPER_MODEL") or "large-v3-turbo", device="cpu", compute_type="int8", download_root="/models", cpu_threads=threads)
 
 
 whisper_state = "loading"  # "loading" -> "ready" | "error"; shown by /api/health

@@ -106,6 +106,28 @@ def test_speech_engine_setting_switches_between_sarvam_and_whisper(services, mon
     assert heard()["engine"] == client.get("/api/health").json()["engine"] == "sarvam"
 
 
+def test_settings_pick_the_engine_per_recording(services):
+    _, calls = services
+    assert heard(engine="whisper") == {"text": "vanakkam", "engine": "local"} and calls == []  # nothing leaves the server
+    assert heard(engine="sarvam")["engine"] == "sarvam"
+    assert client.get("/api/health").json()["engines"] == ["sarvam", "whisper"]
+    assert client.post("/api/transcribe", json={"audio": b64(TONE), "engine": "wispr"}).status_code == 422
+
+
+def test_server_set_to_whisper_never_sends_out_even_when_asked(services, monkeypatch):
+    _, calls = services
+    monkeypatch.setenv("SPEECH_ENGINE", "whisper")
+    assert heard(engine="sarvam") == {"text": "vanakkam", "engine": "local"} and calls == []
+    assert client.get("/api/health").json()["engines"] == ["whisper"]
+
+
+def test_online_choice_is_offered_only_with_a_key(monkeypatch):
+    assert client.get("/api/health").json()["engines"] == ["whisper"]
+    monkeypatch.setenv("GEMINI_API_KEY", "g-test")
+    h = client.get("/api/health").json()
+    assert (h["engine"], h["engines"]) == ("google", ["sarvam", "whisper"])
+
+
 def test_misspelt_speech_engine_stops_the_server_from_starting(monkeypatch):
     monkeypatch.setenv("SPEECH_ENGINE", "wispher")
     with pytest.raises(ValueError, match="sarvam or whisper"), TestClient(app):
@@ -450,7 +472,7 @@ def test_compressed_decode_bomb_is_stopped_while_decoding(monkeypatch):
 
 def test_clip_transcribe_makes_no_gemini_call_and_passes_context(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "test")
-    monkeypatch.setattr(engines, "cloud_engines", lambda: [])
+    monkeypatch.setattr(engines, "cloud_engines", lambda asked=None: [])
     monkeypatch.setattr(engines, "gemini_json", lambda *a, **k: (_ for _ in ()).throw(AssertionError("Gemini per clip")))
     seen = {}
     monkeypatch.setattr(engines, "transcribe_local", lambda s, c, p=None, x=None: seen.update(ctx=x) or {"text": "மீட்டிங்", "detectedLanguage": "ta", "engine": "local", "words": []})
