@@ -16,6 +16,11 @@ describe('parseBackup', () => {
     expect(m.favourite).toBe(true);
   });
 
+  it('keeps at most 16 tags, what Ask may send', () => {
+    const [m] = parseBackup({ memories: [{ ...good, ai: { ...good.ai, tags: Array.from({ length: 20 }, (_, i) => `t${i}`) } }] });
+    expect(m.ai.tags).toHaveLength(16);
+  });
+
   it('keeps a valid location and drops a bad one', () => {
     expect(parseBackup({ memories: [{ ...good, location: { lat: 13.08, lon: 80.27 } }] })[0].location).toEqual({ lat: 13.08, lon: 80.27 });
     expect(parseBackup({ memories: [{ ...good, location: { lat: null, lon: '80' } }] })[0].location).toBeUndefined();

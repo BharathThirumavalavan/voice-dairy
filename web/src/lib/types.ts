@@ -11,6 +11,7 @@ export type AIResult = {
   category: string | null;
   people: string[];
   place: string | null;
+  tags?: string[]; // search words from Gemini, English + the speaker's language; none for older or on-device memories
 };
 
 export type Memory = {
@@ -28,6 +29,7 @@ export type Memory = {
   durationSec?: number;
   // where it was recorded, if the user allowed location; area = "City, State" looked up once, in the app's language areaLang
   location?: { lat: number; lon: number; area?: string; areaLang?: string };
+  placeNames?: { at: string; names: string[] }; // town and city at `location` ("lat,lon"), for search only (searchIndex.ts)
   photos?: string[]; // blob ids in audioDb (see lib/photos.ts)
   favourite: boolean;
   // archived: off the timeline, still used by Ask. hidden: private, also kept from Ask and the AI.

@@ -11,7 +11,7 @@ import argparse, base64, io, json, re, shutil, statistics, subprocess, sys, time
 from datetime import date, timedelta
 from pathlib import Path
 
-from metrics import PUNCT, cer, edits, norm, wer
+from metrics import PUNCT, cer, edits, norm, post, wer
 
 HERE = Path(__file__).parent
 # Same blocks the server checks (api/engines.py SCRIPTS); kept here so the eval needs no server code.
@@ -19,16 +19,6 @@ BLOCK = {"ta": "஀-௿", "hi": "ऀ-ॿ", "mr": "ऀ-ॿ", "te": "ఀ-౿",
          "kn": "ಀ-೿", "ml": "ഀ-ൿ", "bn": "ঀ-৿"}
 INDIC = re.compile("[ऀ-෿]")
 LATIN_WORD = re.compile(r"[A-Za-z]{2,}")
-
-
-def post(base, path, body, timeout=90):
-    req = urllib.request.Request(base + path, json.dumps(body).encode(), {"Content-Type": "application/json"})
-    t = time.monotonic()
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            return json.load(r), time.monotonic() - t, None
-    except Exception as e:  # HTTP 4xx/5xx, timeout: the app would fall back; counted as a failure here
-        return None, time.monotonic() - t, f"{type(e).__name__}: {getattr(e, 'code', '')}".strip(": ")
 
 
 def script_problem(texts, lang):

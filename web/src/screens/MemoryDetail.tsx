@@ -110,8 +110,10 @@ export function MemoryDetail({ id }: { id: string }) {
   );
   const startEdit = () => { setTitle(m.ai.title); setBody(text); setEmotions(m.ai.emotions); setEditing(true); };
   const saveEdit = () => {
+    const changed = body.trim() !== text.trim();
     updateMemory(m.id, {
-      ai: { ...m.ai, title: title.trim() || m.ai.title, emotions },
+      // New words, new search tags: searchIndex.ts tags the memory again (tags from the old text would find the wrong things).
+      ai: { ...m.ai, title: title.trim() || m.ai.title, emotions, ...(changed ? { tags: undefined } : {}) },
       editedTranscript: body.trim() && body.trim() !== m.originalTranscript ? body.trim() : undefined,
     });
     setEditing(false);
@@ -146,7 +148,8 @@ export function MemoryDetail({ id }: { id: string }) {
   };
   const applyRetx = (r: TranscribeResult) => {
     // Replaces what is shown (an earlier edit too): the person saw both texts and chose the new one.
-    updateMemory(m.id, { originalTranscript: r.text, editedTranscript: undefined, engine: r.engine, language: r.detectedLanguage ?? m.language });
+    updateMemory(m.id, { originalTranscript: r.text, editedTranscript: undefined, engine: r.engine, language: r.detectedLanguage ?? m.language,
+      ai: { ...m.ai, tags: undefined } });
     setRetx(null);
     toast(t('review.saved'));
   };
