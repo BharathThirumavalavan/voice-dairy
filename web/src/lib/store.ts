@@ -15,7 +15,7 @@ const DEFAULT_SETTINGS: Settings = {
   onboarded: false,
   speechLang: LANGUAGES.some((l) => l.code === phoneLang) ? phoneLang : 'en',
   appLang: UI_LANGS.includes(phoneLang) ? phoneLang : 'en', textSize: 'md', theme: 'light', handsFree: false, diaryStyle: false,
-  userName: '', asked: 0, helpfulYes: 0, helpfulNo: 0,
+  userName: '', asked: 0, helpfulYes: 0, helpfulNo: 0, speechEngine: 'whisper', // self-hosted unless the person picks Sarvam
 };
 
 function load(): State {

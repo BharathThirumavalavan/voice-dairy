@@ -69,3 +69,9 @@ describe('combining with the live text', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 });
+
+it('a device that never chose an engine transcribes with Whisper', async () => {
+  vi.resetModules();
+  const { getState } = await import('./store');
+  expect(getState().settings.speechEngine).toBe('whisper');
+});
