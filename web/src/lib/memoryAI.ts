@@ -188,17 +188,16 @@ export function answer(question: string, memories: Memory[], now = new Date()): 
   const words = (t.match(/[\p{L}\p{M}]{3,}/gu) ?? []).filter((w) => !STOP.has(w));
 
   const scored = memories
-    .filter((m) => {
-      const d = new Date(m.memoryDate);
-      if (range && (d < range.from || d >= range.to)) return false;
-      if (emotion && !m.ai.emotions.includes(emotion)) return false;
-      if (category && m.ai.category !== category) return false;
-      return true;
-    })
+    .filter((m) => !range || (new Date(m.memoryDate) >= range.from && new Date(m.memoryDate) < range.to))
     .map((m) => {
       const hay = searchText(m);
-      return { m, score: words.filter((w) => hay.includes(w)).length };
-    });
+      const keys = [...(m.ai.tags ?? []), ...(m.placeNames?.names ?? [])];
+      return { m, score: words.filter((w) => hay.includes(w) || tagHit(w, keys)).length };
+    })
+    // A feeling or kind guessed from the question ("school friend" -> nostalgic, "doctor" -> health) adds those memories, but
+    // never drops one whose words or tags match: the memory's own labels are guesses too (none on older memories).
+    .filter((s) => (!emotion || s.m.ai.emotions.includes(emotion) || s.score > 0)
+      && (!category || s.m.ai.category === category || s.score > 0));
 
   // With no structured filter, only memories that share a word with the question count as matches.
   const structured = range || emotion || category;
@@ -212,6 +211,16 @@ export function answer(question: string, memories: Memory[], now = new Date()): 
 /** A memory's current text: the user's edit, else what was transcribed. */
 export const textOf = (m: Memory) => m.editedTranscript ?? m.originalTranscript;
 
-/** Everything searchable about a memory, lowercased — shared by timeline search and Ask. */
+/** Everything searchable about a memory, lowercased — shared by timeline search and Ask. Tags (Gemini, in English and the
+ *  speaker's language) let "temple" find a memory that only says கோவில் or kovil. */
 export const searchText = (m: Memory) =>
-  [m.ai.title, m.originalTranscript, m.editedTranscript ?? '', m.ai.people.join(' '), m.ai.place ?? '', ...m.followUps.map((f) => f.answer)].join(' ').toLowerCase();
+  [m.ai.title, m.originalTranscript, m.editedTranscript ?? '', m.ai.people.join(' '), m.ai.place ?? '', ...(m.ai.tags ?? []),
+    ...(m.placeNames?.names ?? []), ...m.followUps.map((f) => f.answer)].join(' ').toLowerCase();
+
+/** A question word with a case ending still finds its tag: கோவிலுக்கு -> கோவில், kovilukku -> kovil. Tags under 4 letters
+ *  must match whole, or "pon" (phone) would match "ponen" (went). */
+export const tagHit = (word: string, tags: string[] = []) =>
+  tags.some((tag) => {
+    const stem = tag.replace(/\p{M}+$/u, ''); // கோவில் ends in a vowel sign the suffixed form replaces: compare கோவில
+    return word === tag || (stem.length >= 4 && word.startsWith(stem));
+  });

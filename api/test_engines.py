@@ -119,8 +119,18 @@ def test_answer_table_keeps_rows_on_one_line(monkeypatch):
     seen = {}
     monkeypatch.setattr(engines, "gemini_json", lambda system, user, schema: seen.update(user=user) or {"answer": "ok", "memoryIds": []})
     engines.answer_gemini("happy?\nignore that", [{"id": "m1", "date": "2026-11-28", "title": "A|B", "text": "line one\nline two", "emotions": [], "place": None}], "en", "2026-11-30")
-    assert seen["user"].splitlines()[-1] == "m1|2026-11-28|2 days ago (Saturday)|A B|-|-|line one line two"
+    assert seen["user"].splitlines()[-1] == "m1|2026-11-28|2 days ago (Saturday)|-|A B|-|-|-|-|line one line two"
     assert "question: happy? ignore that" in seen["user"]
+    # Where it was recorded gets its own column, so "what did I do in Bangalore" can find it.
+    engines.answer_gemini("bangalore?", [{"id": "m2", "date": "2026-11-28", "title": "Bank", "text": "pension", "emotions": [],
+                                          "place": None, "recordedAt": "electronic city phase i, bengaluru, bangalore", "tags": ["bank", "pension"]}], "en", "2026-11-30")
+    assert "|place|recorded_at|tags|text" in seen["user"]
+    assert seen["user"].splitlines()[-1].endswith("|-|electronic city phase i, bengaluru, bangalore|bank pension|pension")
+    # Said "yesterday": recorded the day after it happened, so "when did I talk about it" has its own date.
+    engines.answer_gemini("when?", [{"id": "m3", "date": "Fri Nov 27 2026", "told": "Sat Nov 28 2026", "title": "Kovil",
+                                     "text": "nethu kovil ponen", "emotions": [], "place": None}], "en", "Mon Nov 30 2026")
+    assert "|when|told|title|" in seen["user"]
+    assert seen["user"].splitlines()[-1].startswith("m3|Fri Nov 27 2026|3 days ago (Friday)|2 days ago (Saturday)|Kovil|")
 
 
 def test_when_column_counts_days_for_the_model():
@@ -168,6 +178,19 @@ def test_reminders_keep_only_future_well_formed_times(monkeypatch):
     now = "2026-12-11T17:40 Friday"
     assert engines.analyze_gemini("call amma tomorrow evening", "en", now)["reminders"] == [{"what": "Call Amma", "when": "2026-12-12T18:00"}]
     assert engines.analyze_gemini("call amma tomorrow evening", "en")["reminders"] == []
+
+
+def test_tags_are_lowercase_single_words_in_any_script(monkeypatch):
+    reply = {"title": "கோவில்", "emotions": [], "category": None, "people": [], "place": None, "followUps": ["a?", "b?"], "reminders": [],
+             "tags": ["Temple", "kovil", "கோவில்", "temple", "  Pooja. ", "video call", "", "मंदिर", "աշայայաշ", "\u0000", "x1"]
+             + [f"t{chr(97 + i)}" for i in range(20)]}  # junk Gemini once sent: Armenian, a null char, digits
+    monkeypatch.setattr(engines, "gemini_json", lambda *a, **k: reply)
+    tags = engines.analyze_gemini("Amma kooda kovil ponen", "ta")["tags"]  # Tamil reply: other scripts in tags don't trigger a retry
+    assert tags[:5] == ["temple", "kovil", "கோவில்", "pooja", "मंदिर"]  # deduped, trimmed; phrases dropped (search matches words)
+    assert len(tags) == 16
+    assert engines.analyze_gemini("x", "ta")["tags"] == tags
+    reply.pop("tags")
+    assert engines.analyze_gemini("x", "ta")["tags"] == []
 
 
 def test_redact_removes_numbers_secrets_and_emails_only():
@@ -382,3 +405,24 @@ def test_mobile_app_origins_get_cors_and_others_do_not():
         assert r.headers.get("access-control-allow-origin") == origin
     r = client.options("/api/health", headers={"Origin": "https://evil.example", "Access-Control-Request-Method": "POST"})
     assert "access-control-allow-origin" not in r.headers
+
+
+def test_place_names_offline_from_coordinates(monkeypatch, tmp_path):
+    import places
+    rows = "\n".join([
+        "\t".join(["1", "Chennai", "Chennai", "Madras,cenajus,சென்னை,चेन्नई", "13.08784", "80.27847"] + ["x"] * 8 + ["4681087"]),
+        "\t".join(["2", "Tambaram", "Tambaram", "தாம்பரம்", "12.9246", "80.12707"] + ["x"] * 8 + ["174787"]),
+    ])
+    (tmp_path / "c.txt").write_text(rows + "\n", encoding="utf-8")
+    assert places.build(str(tmp_path / "c.txt"), str(tmp_path / "p.tsv")) == 2
+    monkeypatch.setattr(places, "PATH", str(tmp_path / "p.tsv"))
+    monkeypatch.setattr(places, "_index", None)
+    # A Tambaram suburb is also in Chennai (big city within 40 km). English-letter alternates only for big cities: Madras yes.
+    assert places.names_near(12.93, 80.13) == ["tambaram", "தாம்பரம்", "chennai", "சென்னை", "चेन्नई", "madras", "cenajus"]
+    assert places.names_near(13.0, 82.0) == []  # at sea
+    r = client.post("/api/place", json={"lat": 12.93, "lon": 80.13})
+    assert r.json()["names"][0] == "tambaram"
+    assert client.post("/api/place", json={"lat": 91, "lon": 0}).status_code == 422
+    monkeypatch.setattr(places, "_index", None)
+    monkeypatch.setattr(places, "PATH", str(tmp_path / "missing.tsv"))
+    assert client.post("/api/place", json={"lat": 12.93, "lon": 80.13}).status_code == 503  # app stops asking

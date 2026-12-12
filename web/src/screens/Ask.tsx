@@ -15,6 +15,10 @@ import { inCrisis } from '../lib/safety';
 import { SupportCard } from '../components/SupportCard';
 import { apiUrl } from '../lib/api';
 
+/** Where the memory was recorded, for Gemini: the English names only (town, city, old name), not all the scripts. */
+const recordedAt = (m: Memory) =>
+  [...new Set(m.placeNames?.names.filter((n) => /^[a-z]/.test(n)))].slice(0, 3).join(', ').slice(0, 120) || undefined;
+
 type Turn = { id: number; question: string; text: string; matches: Memory[]; rated?: boolean; support?: boolean };
 
 export function Ask() {
@@ -56,8 +60,8 @@ export function Ask() {
         body: JSON.stringify({
           question: q, replyLang: settings.speechLang, today: new Date().toDateString(),
           memories: pool.map((m) => ({
-            id: m.id, date: new Date(m.memoryDate).toDateString(), title: m.ai.title,
-            text: textOf(m).slice(0, 600), emotions: m.ai.emotions, place: m.ai.place,
+            id: m.id, date: new Date(m.memoryDate).toDateString(), told: new Date(m.createdAt).toDateString(), title: m.ai.title,
+            text: textOf(m).slice(0, 600), emotions: m.ai.emotions, place: m.ai.place, recordedAt: recordedAt(m), tags: m.ai.tags,
           })),
         }),
         signal: AbortSignal.timeout(9000),

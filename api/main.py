@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 import engines
+import places
 
 # No /docs or /openapi.json: nothing about the API's internals is published.
 app = FastAPI(title="Voice Diary API", docs_url=None, redoc_url=None, openapi_url=None)
@@ -117,6 +118,9 @@ class MemoryBrief(BaseModel):
     text: str = Field(max_length=600)
     emotions: list[str] = Field(default=[], max_length=10)
     place: str | None = Field(default=None, max_length=120)
+    recordedAt: str | None = Field(default=None, max_length=120)  # town and city of the GPS pin (places.py), not the words
+    told: str | None = Field(default=None, max_length=40)  # the day it was recorded; `date` is the day it is about
+    tags: list[str] = Field(default=[], max_length=16)  # hidden search words from analyze, in several languages
 
 
 class AnswerIn(BaseModel):
@@ -129,3 +133,17 @@ class AnswerIn(BaseModel):
 @app.post("/api/answer")
 def answer(body: AnswerIn):
     return call_gemini("answer", engines.answer_gemini, body.question, [m.model_dump() for m in body.memories], body.replyLang, body.today)
+
+
+class PlaceIn(BaseModel):
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+
+
+@app.post("/api/place")
+def place(body: PlaceIn):
+    """GPS -> town and city names Ask can search (places.py). POST: a location is not put in a URL, where logs keep it."""
+    try:
+        return {"names": places.names_near(body.lat, body.lon)}
+    except OSError:  # place data missing (a dev run outside the image): the memory just has no place names
+        raise HTTPException(503, "place names unavailable")

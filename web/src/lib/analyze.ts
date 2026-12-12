@@ -26,6 +26,7 @@ export async function understand(text: string, uiLang: string, replyLang: string
       category: g.category ?? null,
       people: g.people ?? [],
       place: g.place ?? null,
+      tags: g.tags ?? [],
     };
     return { ai, questions: g.followUps?.length === 2 ? g.followUps : followUps(ai, uiLang), reminders: g.reminders ?? [] };
   } catch {

@@ -234,6 +234,7 @@ export function RecordFlow() {
       emotions: same(cur.emotions, first.emotions) ? next.emotions : cur.emotions,
       category: cur.category === first.category ? next.category : cur.category,
       people: same(cur.people, first.people) ? next.people : cur.people,
+      tags: next.tags?.length ? next.tags : cur.tags, // not editable: the answers' topics are searchable too
     });
   }
 
