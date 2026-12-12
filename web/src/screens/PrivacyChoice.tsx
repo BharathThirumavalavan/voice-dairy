@@ -3,6 +3,7 @@ import { Building2, Languages, Loader2, type LucideIcon, Server, Smartphone, Spa
 import { type Key, useT } from '../i18n';
 import { Button, Sheet, toast } from '../components/ui';
 import { ReadAloud } from '../components/ReadAloud';
+import { prewarm } from '../lib/tts';
 import { LANGUAGES, UI_LANGS } from '../lib/languages';
 import { updateSettings, useAppState } from '../lib/store';
 import { type Privacy, type SwitchResult, choosePrivacy } from '../lib/sync';
@@ -44,7 +45,8 @@ export function PrivacyChoice() {
   }, [settings.theme, settings.textSize, lang]);
 
   const notes: Key[] = returning ? ['privacy.returning', 'privacy.changeLater'] : ['privacy.changeLater'];
-  const aloud = [t('privacy.title'), ...CHOICES.flatMap(({ v, lines }) => [`${t(`privacy.${v}`)}.`, ...lines.map(([, key]) => t(key))]), t('privacy.lostPhone'), ...notes.map((n) => t(n))].join(' ');
+  const spoken = [t('privacy.title'), ...CHOICES.flatMap(({ v, lines }) => [`${t(`privacy.${v}`)}.`, ...lines.map(([, key]) => t(key))]), t('privacy.lostPhone'), ...notes.map((n) => t(n))];
+  useEffect(() => prewarm(spoken), [lang]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="fade-in mx-auto flex min-h-(--app-h) w-full max-w-[520px] flex-col gap-5 px-6 pt-12 pb-8">
@@ -56,7 +58,7 @@ export function PrivacyChoice() {
             {UI_LANGS.map((code) => <option key={code} value={code}>{LANGUAGES.find((l) => l.code === code)!.native}</option>)}
           </select>
         </label>
-        <ReadAloud text={aloud} />
+        <ReadAloud text={spoken.join(' ')} />
       </div>
       <h1 className="m-0 text-[2rem] leading-tight font-bold tracking-tight">{t('privacy.title')}</h1>
       {notes.map((key) => <p key={key} className="m-0 text-lg text-muted">{t(key)}</p>)}

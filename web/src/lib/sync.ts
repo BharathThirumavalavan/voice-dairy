@@ -348,7 +348,6 @@ export function applyWriterReply(reply: WriterReply): Promise<void> {
       getState().memories.filter((m) => m.id === id).flatMap(blobIds).forEach((f) => files.add(f));
       delete ledger.memories[id];
       await deleteMemory(id);
-      forgetRemoved(id);
     }
     for (const id of files) await forgetFile(id);
     ledger.files = ledger.files.filter((f) => !files.has(f));

@@ -226,7 +226,20 @@ describe('the Writer', () => {
     await app.applyWriterReply(reply({ changed, removedMemoryIds: ['a'], removedFileIds: ['v', 'photo-1'] }));
     expect([onPhone(app), [...blobs.keys()], app.getState().memories[0].photos]).toEqual([['b'], ['photo-2'], ['photo-2']]);
     expect(await app.flushChanges()).toBe(true);
-    expect(server.log).toEqual([]);
+    expect(changesSent()).toEqual(['DELETE /api/memories/a']);
+  });
+
+  it('does not bring back a removed memory that had an edit waiting', async () => {
+    const app = await standardApp([memory('a'), memory('b')]);
+    server.only().memories.delete('a');
+    app.updateMemory('a', { favourite: true });
+    await app.flushChanges();
+    await app.applyWriterReply(reply({ removedMemoryIds: ['a'] }));
+    expect(await app.flushChanges()).toBe(true);
+    expect([onPhone(app), onServer()]).toEqual([['b'], ['b']]);
+    const reopened = await openApp();
+    await reopened.flushChanges();
+    expect(onPhone(reopened)).toEqual(['b']);
   });
 
   it('keeps an edit made on the phone while the reply was on its way', async () => {
