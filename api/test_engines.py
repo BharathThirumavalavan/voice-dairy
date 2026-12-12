@@ -2,6 +2,7 @@ import base64
 import io
 
 import numpy as np
+import pytest
 from fastapi.testclient import TestClient
 
 import engines
@@ -23,18 +24,116 @@ def test_silence_short_circuits_without_model(monkeypatch):
     assert r.status_code == 200 and r.json()["silent"] is True and r.json()["text"] == ""
 
 
-def test_no_key_uses_local_engine(monkeypatch):
-    monkeypatch.delenv("WISPR_FLOW_API_KEY", raising=False)
+TONE = 0.3 * np.sin(np.linspace(0, 2000, 16000 * 3))
+SARVAM_OK = (200, {"transcript": "Office-ல meeting இருந்துச்சு.", "language_code": "ta-IN", "language_probability": 0.98})
+GOOGLE_OK = (200, {"status": "completed", "steps": [{"content": [{"type": "text", "text": "மீட்டிங் இருந்துச்சு."}]}]})
+
+
+@pytest.fixture(autouse=True)
+def no_speech_keys(monkeypatch):
+    monkeypatch.delenv("SARVAM_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("SPEECH_ENGINE", raising=False)
+
+
+@pytest.fixture
+def services(monkeypatch):
+    """Both keys set, speech always found, and each outside service answering from `replies`."""
+    import httpx
+    monkeypatch.setenv("SARVAM_API_KEY", "s-test")
+    monkeypatch.setenv("GEMINI_API_KEY", "g-test")
+    monkeypatch.setattr(engines, "has_speech", lambda s: True)
+    monkeypatch.setattr(engines, "transcribe_local", lambda s, c, p=None, x=None: {"text": "vanakkam", "engine": "local"})
+    replies, calls = {engines.SARVAM_URL: SARVAM_OK, engines.GOOGLE_URL: GOOGLE_OK}, []
+
+    def post(url, **kw):
+        calls.append((url, kw))
+        status, body = replies[url]
+        return httpx.Response(status, json=body, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(engines.http, "post", post)
+    return replies, calls
+
+
+def heard(samples=TONE, **body):
+    return client.post("/api/transcribe", json={"audio": b64(samples), "languages": ["ta", "en"], **body}).json()
+
+
+def test_no_key_uses_local_engine():
     assert client.get("/api/health").json()["engine"] == "local"
 
 
-def test_wispr_failure_falls_back_to_local(monkeypatch):
-    monkeypatch.setenv("WISPR_FLOW_API_KEY", "fl-test")
-    monkeypatch.setattr(engines, "transcribe_wispr", lambda *a: (_ for _ in ()).throw(RuntimeError("401")))
-    monkeypatch.setattr(engines, "transcribe_local", lambda s, c, p=None, x=None: {"text": "vanakkam", "engine": "local"})
-    tone = 0.3 * np.sin(np.linspace(0, 2000, 16000))
-    r = client.post("/api/transcribe", json={"audio": b64(tone), "languages": ["ta", "en"]})
-    assert r.json() == {"text": "vanakkam", "engine": "local", "fallbackReason": "wispr_unavailable"}
+def test_sarvam_answers_first(services):
+    _, calls = services
+    r = heard()
+    assert r["text"] == "Office-ல meeting இருந்துச்சு." and r["engine"] == "sarvam" and r["detectedLanguage"] == "ta"
+    assert "fallbackReason" not in r and [url for url, _ in calls] == [engines.SARVAM_URL]
+
+
+def test_google_answers_when_sarvam_fails(services):
+    replies, _ = services
+    replies[engines.SARVAM_URL] = (429, {})
+    r = heard()
+    assert r["text"] == "மீட்டிங் இருந்துச்சு." and r["engine"] == "google" and r["detectedLanguage"] == "ta"
+    assert r["fallbackReason"] == "sarvam_unavailable"
+
+
+def test_google_gets_a_second_turn_when_overloaded(services, monkeypatch):
+    replies, calls = services
+    replies[engines.SARVAM_URL] = (500, {})
+    post = engines.http.post
+
+    def overloaded_once(url, **kw):
+        replies[engines.GOOGLE_URL] = GOOGLE_OK if any(u == engines.GOOGLE_URL for u, _ in calls) else (503, {})
+        return post(url, **kw)
+
+    monkeypatch.setattr(engines.http, "post", overloaded_once)
+    assert heard()["engine"] == "google"
+
+
+def test_whisper_answers_when_both_services_fail(services):
+    replies, _ = services
+    replies[engines.SARVAM_URL] = replies[engines.GOOGLE_URL] = (500, {})
+    assert heard() == {"text": "vanakkam", "engine": "local", "fallbackReason": "sarvam_unavailable"}
+
+
+def test_speech_engine_setting_switches_between_sarvam_and_whisper(services, monkeypatch):
+    _, calls = services
+    monkeypatch.setenv("SPEECH_ENGINE", "whisper")
+    assert heard() == {"text": "vanakkam", "engine": "local"} and calls == []
+    assert client.get("/api/health").json()["engine"] == "local"
+    monkeypatch.setenv("SPEECH_ENGINE", "sarvam")
+    assert heard()["engine"] == client.get("/api/health").json()["engine"] == "sarvam"
+
+
+def test_misspelt_speech_engine_stops_the_server_from_starting(monkeypatch):
+    monkeypatch.setenv("SPEECH_ENGINE", "wispher")
+    with pytest.raises(ValueError, match="sarvam or whisper"), TestClient(app):
+        pass
+
+
+def test_room_noise_is_silent_and_never_sent_out(services, monkeypatch):
+    _, calls = services
+    monkeypatch.undo()
+    monkeypatch.setenv("SARVAM_API_KEY", "s-test")
+    monkeypatch.setattr(engines.http, "post", lambda *a, **k: calls.append(a))
+    noise = np.random.default_rng(1).normal(0, 0.01, 16000 * 3)
+    assert heard(noise)["silent"] is True and calls == []
+
+
+def test_long_recording_reaches_sarvam_in_pieces_it_accepts(services):
+    _, calls = services
+    long = np.tile(TONE, 25)
+    assert heard(long)["text"].count("meeting") == len(calls) == 3
+    sizes = [len(engines.decode_audio(kw["files"]["file"][1])) for _, kw in calls]
+    assert max(sizes) <= 30 * 16000 and sum(sizes) == long.size
+
+
+def test_very_short_clip_keeps_the_recordings_language(services):
+    _, calls = services
+    heard(TONE[:16000], prefer="ta")
+    heard(TONE, prefer="ta")
+    assert [kw["data"]["language_code"] for _, kw in calls] == ["ta-IN", "unknown"]
 
 
 def test_rejects_bad_input():
@@ -209,7 +308,6 @@ def test_language_code_with_trailing_newline_is_rejected():
 
 
 def test_quiet_speech_is_not_dropped_as_silence(monkeypatch):
-    monkeypatch.delenv("WISPR_FLOW_API_KEY", raising=False)
     monkeypatch.setattr(engines, "transcribe_local", lambda s, c, p=None, x=None: {"text": "hello", "engine": "local"})
     quiet = 0.01 * np.sin(np.linspace(0, 2000, 16000))  # peak 0.01: quiet speaker, still above the mic noise floor
     assert client.post("/api/transcribe", json={"audio": b64(quiet)}).json()["text"] == "hello"
@@ -351,8 +449,8 @@ def test_compressed_decode_bomb_is_stopped_while_decoding(monkeypatch):
 
 
 def test_clip_transcribe_makes_no_gemini_call_and_passes_context(monkeypatch):
-    monkeypatch.delenv("WISPR_FLOW_API_KEY", raising=False)
     monkeypatch.setenv("GEMINI_API_KEY", "test")
+    monkeypatch.setattr(engines, "cloud_engines", lambda: [])
     monkeypatch.setattr(engines, "gemini_json", lambda *a, **k: (_ for _ in ()).throw(AssertionError("Gemini per clip")))
     seen = {}
     monkeypatch.setattr(engines, "transcribe_local", lambda s, c, p=None, x=None: seen.update(ctx=x) or {"text": "மீட்டிங்", "detectedLanguage": "ta", "engine": "local", "words": []})
@@ -454,3 +552,35 @@ def test_place_lookup_failure_is_a_502(monkeypatch):
     monkeypatch.setattr(engines.http, "get", get)
     engines._places.clear()
     assert client.post("/api/place", json={"lat": 10, "lon": 10}).status_code == 502
+
+
+def talk(monkeypatch, gemini, said="Take out the bit about my son", memory="We had lunch. I shouted at my son.", lang="en"):
+    monkeypatch.setattr(engines, "gemini_json", lambda system, user, schema, **k: gemini(user) if callable(gemini) else gemini)
+    return engines.converse_gemini(memory, [{"who": "person", "said": said}], [], lang, "2026-12-12T18:30 Saturday")
+
+
+def test_conversation_removes_only_words_the_memory_has(monkeypatch):
+    reply = {"needs_support": False, "action": "remove_part", "remove": "I shouted at my son.", "reply": "I've taken that out."}
+    assert talk(monkeypatch, reply) == {"reply": "I've taken that out.", "action": "remove_part", "remove": "I shouted at my son.", "needsSupport": False}
+    with pytest.raises(ValueError):
+        talk(monkeypatch, {**reply, "remove": "I yelled at my boy."})
+
+
+@pytest.mark.parametrize("flag", [True, None])
+def test_conversation_never_saves_or_discards_when_safety_is_in_doubt(monkeypatch, flag):
+    r = talk(monkeypatch, {"needs_support": flag, "action": "discard", "reply": "You matter."})
+    assert r["action"] == "continue" and r["needsSupport"] is True
+
+
+def test_conversation_may_follow_the_speaker_into_another_language(monkeypatch):
+    hindi = {"needs_support": False, "action": "continue", "reply": "अच्छा, लिख लिया।"}
+    assert talk(monkeypatch, hindi, said="आज मंदिर गया था", lang="ta")["reply"] == "अच्छा, लिख लिया।"
+    with pytest.raises(ValueError):
+        talk(monkeypatch, hindi, said="kovil ponen", lang="ta")
+
+
+def test_conversation_hides_private_numbers_from_gemini(monkeypatch):
+    seen = []
+    ok = {"needs_support": False, "action": "continue", "reply": "Got it."}
+    talk(monkeypatch, lambda user: seen.append(user) or ok, said="call 98765 43210", memory="call 98765 43210")
+    assert "98765" not in seen[0]

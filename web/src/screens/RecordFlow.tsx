@@ -26,7 +26,6 @@ import { UNSURE_P, checkVoice } from '../lib/voiceChecks';
 
 type Step = 'record' | 'processing' | 'confirm' | 'reflect' | 'review';
 type Problem = 'silence' | 'noisy' | 'network' | 'audio' | 'denied' | 'unsupported' | null;
-type EngineNote = Engine | 'fallback';
 
 /** The golden demo memory: a person, a feeling and a reminder, so every part of the app shows. */
 const DEMO: Record<string, string> = {
@@ -55,7 +54,7 @@ export function RecordFlow() {
   const tx = useRef<ReturnType<typeof createStreamTranscriber> | null>(null);
   const [text, setText] = useState('');
   const [words, setWords] = useState<{ w: string; p: number }[]>([]);
-  const [engine, setEngine] = useState<EngineNote>('typed');
+  const [engine, setEngine] = useState<Engine>('typed');
   const [detected, setDetected] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [fixIdx, setFixIdx] = useState<number | null>(null);
@@ -161,7 +160,7 @@ export function RecordFlow() {
       const r = await fixScript(raw); // one Gemini call for the whole memory, only if English words came out in an Indian script
       setStage(2);
       setText(r.text); setWords(r.words); setDetected(r.detectedLanguage);
-      setEngine(r.fallbackReason ? 'fallback' : r.engine);
+      setEngine(r.engine);
       const p = checkVoice(r, s.peak, s.avgRms);
       // Nothing said: don't keep it as an "unfinished memory" to resume (awaited, so a late draft save can't bring it back).
       if (p === 'silence') draftSaved.current.then(discardDraft);
@@ -182,7 +181,7 @@ export function RecordFlow() {
   const typeLive = () => startTyped(liveFinal, liveFinal ? 'browser' : 'typed');
   const applyWords = (w: { w: string; p: number }[]) => { setWords(w); setText(w.map((x) => x.w).join(' ')); setFixIdx(null); };
 
-  function startTyped(initial: string, eng: EngineNote) {
+  function startTyped(initial: string, eng: Engine) {
     rec.cancel(); liveRef.current?.stop(); liveRef.current = null; // a mic prompt still open must not start recording behind the typing
     setProblem(null); setText(initial); setWords([]); setEngine(eng); setEditing(true); setStep('confirm');
   }
@@ -271,7 +270,7 @@ export function RecordFlow() {
     }
     if (heard === undefined) return; // cancelled
     if (!heard) { setVoiceMsg(t('type.voiceNothing')); return; }
-    const said = (await fixScript({ text: heard.text, words: [], detectedLanguage: settings.speechLang })).text;
+    const said = (await fixScript({ ...heard, words: [], detectedLanguage: settings.speechLang })).text;
     setText((x) => (x.trim() ? `${x.trimEnd()} ${said}` : said));
     setWords([]);
   }
@@ -328,7 +327,7 @@ export function RecordFlow() {
     saveMemory({
       id, createdAt: now.toISOString(), memoryDate: memoryDateFrom(text, now).toISOString(),
       language: detected ?? settings.speechLang, originalTranscript: text.trim(), transcriptStatus: 'confirmed',
-      engine: engine === 'fallback' ? 'local' : engine, followUps: answers, ai: { ...ai, summary: summarize(text) },
+      engine, followUps: answers, ai: { ...ai, summary: summarize(text) },
       audioId: audio?.id, durationSec: audio?.durationSec, location: locRef.current, favourite: false,
     });
     setDraft(null);
