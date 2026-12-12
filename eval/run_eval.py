@@ -11,8 +11,9 @@ import argparse, base64, io, json, re, shutil, statistics, subprocess, sys, time
 from datetime import date, timedelta
 from pathlib import Path
 
+from metrics import PUNCT, cer, edits, norm, wer
+
 HERE = Path(__file__).parent
-PUNCT = re.compile(r"[.,!?;:\"'()…“”‘’।॥\-]")
 # Same blocks the server checks (api/engines.py SCRIPTS); kept here so the eval needs no server code.
 BLOCK = {"ta": "஀-௿", "hi": "ऀ-ॿ", "mr": "ऀ-ॿ", "te": "ఀ-౿",
          "kn": "ಀ-೿", "ml": "ഀ-ൿ", "bn": "ঀ-৿"}
@@ -28,31 +29,6 @@ def post(base, path, body, timeout=90):
             return json.load(r), time.monotonic() - t, None
     except Exception as e:  # HTTP 4xx/5xx, timeout: the app would fall back; counted as a failure here
         return None, time.monotonic() - t, f"{type(e).__name__}: {getattr(e, 'code', '')}".strip(": ")
-
-
-def edits(a, b):
-    """Levenshtein distance between two sequences."""
-    prev = list(range(len(b) + 1))
-    for i, x in enumerate(a, 1):
-        cur = [i]
-        for j, y in enumerate(b, 1):
-            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (x != y)))
-        prev = cur
-    return prev[-1]
-
-
-def norm(s):
-    return PUNCT.sub(" ", s.lower()).split()
-
-
-def wer(ref, hyp):
-    r = norm(ref)
-    return edits(r, norm(hyp)) / max(len(r), 1)
-
-
-def cer(ref, hyp):
-    r = "".join(norm(ref))
-    return edits(r, "".join(norm(hyp))) / max(len(r), 1)
 
 
 def script_problem(texts, lang):
@@ -136,6 +112,7 @@ def main():
     ap.add_argument("--cases", default=str(HERE / "cases.json"))
     ap.add_argument("--synth", action="store_true", help="(re)make clips with macOS voices")
     ap.add_argument("--repeat", type=int, default=1, help="analyze calls per clip")
+    ap.add_argument("--engine", choices=["sarvam", "whisper"], help="speech engine, as Settings picks it (default: the server's)")
     a = ap.parse_args()
     cases = json.loads(Path(a.cases).read_text())
     selftest()
@@ -164,7 +141,7 @@ def main():
         # text as context, then one /api/fix-script for the whole memory. Fixed 5 s cuts (the app cuts at a pause) are harsher.
         parts, s, err, ctx = [], 0.0, None, None
         for chunk in wav_chunks(wav.read_bytes(), 5):
-            body = {"audio": base64.b64encode(chunk).decode(), "prefer": c["lang"], "context": ctx}
+            body = {"audio": base64.b64encode(chunk).decode(), "prefer": c["lang"], "context": ctx, "engine": a.engine}
             r, t, e = post(a.base, "/api/transcribe", body)
             s += t; err = err or e
             if r and not r.get("silent"):
@@ -176,7 +153,8 @@ def main():
         merged = {"text": " ".join(p["text"].strip() for p in parts), "words": [w for p in parts for w in p.get("words", [])],
                   "detectedLanguage": max(chars, key=chars.get) if chars else None}
         res = merged
-        if merged["text"] and merged["detectedLanguage"] not in (None, "en"):
+        sarvam_only = parts and all(p.get("engine") == "sarvam" and not p.get("fallbackReason") for p in parts)
+        if merged["text"] and merged["detectedLanguage"] not in (None, "en") and not sarvam_only:  # the app skips it for Sarvam too
             fixed, t, _ = post(a.base, "/api/fix-script", {"text": merged["text"], "language": merged["detectedLanguage"], "words": merged["words"]})
             s += t
             res = {**merged, **(fixed or {})}
@@ -204,7 +182,7 @@ def main():
     langs = sorted({c["lang"] for c in clips})
     synthetic = any(not c.get("file") for c in cases["clips"])
     lines = [f"# Voice Diary eval — {time.strftime('%Y-%m-%d %H:%M')}", "",
-             f"Engine: {health.get('engine')} speech, {health.get('understanding')} understanding · {len(clips)} clips"
+             f"Engine: {a.engine or health.get('engine')} speech, {health.get('understanding')} understanding · {len(clips)} clips"
              + (" (synthetic macOS voices: accuracy is optimistic; add real recordings)" if synthetic else ""), "",
              "## Transcription", "", "| Language | Clips | Word error rate | Character error rate | Language detected right | Failed |", "| --- | --- | --- | --- | --- | --- |"]
     for l in langs:

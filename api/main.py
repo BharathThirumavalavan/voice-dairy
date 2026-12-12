@@ -32,6 +32,7 @@ def server_error(_: Request, e: Exception):
 
 @app.on_event("startup")
 def startup():
+    engines.speech_choice()
     threading.Thread(target=engines.warm_up, daemon=True).start()
 
 LANG_RE = re.compile(r"[a-z]{2}")  # used with fullmatch: "$" would accept a trailing newline
@@ -44,11 +45,13 @@ class TranscribeIn(BaseModel):
     languages: list[str] | None = Field(default=None, max_length=12)
     prefer: str | None = Field(default=None, pattern=r"^[a-z]{2}$")  # language heard so far in this recording
     context: str | None = Field(default=None, max_length=300)  # the previous clip's last words, as a Whisper prompt
+    engine: str | None = Field(default=None, pattern=r"^(sarvam|whisper)$")  # Settings' choice; the server's default when absent
 
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "engine": engines.engine_name(), "understanding": "gemini" if engines.gemini_key() else "local", "whisper": engines.whisper_state}
+    return {"ok": True, "engine": engines.engine_name(), "engines": engines.speech_engines(),
+            "understanding": "gemini" if engines.gemini_key() else "local", "whisper": engines.whisper_state}
 
 
 @app.post("/api/transcribe")
@@ -63,7 +66,7 @@ def transcribe(body: TranscribeIn):
     if not busy.acquire(blocking=False):
         raise HTTPException(503, "busy, try again in a few seconds", headers={"Retry-After": "5"})
     try:
-        return engines.transcribe(audio, langs, body.prefer, body.context)
+        return engines.transcribe(audio, langs, body.prefer, body.context, body.engine)
     except engines.AudioError as e:
         raise HTTPException(413 if isinstance(e, engines.AudioTooLong) else 400, str(e))
     finally:
@@ -124,6 +127,21 @@ class AnswerIn(BaseModel):
     memories: list[MemoryBrief] = Field(max_length=120)
     replyLang: str = Field(default="en", pattern=r"^[a-z]{2}$")  # the user's spoken language
     today: str = Field(max_length=40)
+
+
+class PlaceIn(BaseModel):
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+    lang: str = Field(default="en", pattern=r"^[a-z]{2}$")
+
+
+@app.post("/api/place")  # POST: the location stays out of access logs
+def place(body: PlaceIn):
+    try:
+        return {"name": engines.place_name(body.lat, body.lon, body.lang)}
+    except Exception:
+        engines.log.warning("place lookup failed", exc_info=True)
+        raise HTTPException(502, "place lookup failed")
 
 
 @app.post("/api/answer")

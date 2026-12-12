@@ -1,4 +1,4 @@
-// Read-aloud with DhVaani-0.5. The server streams one WAV per sentence as NDJSON; each plays as soon as it
+// Read-aloud with Sarvam or DhVaani-0.5, whichever the server has. The server streams one WAV per sentence as NDJSON; each plays as soon as it
 // arrives, queued gap-free on one AudioContext. When the server can't be reached, the device's own voice speaks
 // instead (Android: DeviceVoice plugin; browsers: speechSynthesis), only if it has a voice for the text's language.
 import { useSyncExternalStore } from 'react';
@@ -58,7 +58,7 @@ export function setAudioSession(type: 'auto' | 'playback') {
   if (s && s.type !== type) s.type = type;
 }
 
-function audio() {
+export function audio() {
   setAudioSession('playback');
   if (!ctx) ctx = new AudioContext();
   if (ctx.state === 'suspended') ctx.resume().catch(() => {});
@@ -145,12 +145,14 @@ async function playServer(text: string, mine: number): Promise<number> {
   return played;
 }
 
-export type VoiceStatus = 'ready' | 'loading' | 'starting' | 'error' | 'offline';
+export type VoiceStatus = 'sarvam' | 'ready' | 'loading' | 'starting' | 'error' | 'offline';
 
 export async function voiceStatus(): Promise<VoiceStatus> {
   try {
     const r = await fetch(apiUrl('/api/tts/health'));
-    return r.ok ? (await r.json()).status : 'offline';
+    if (!r.ok) return 'offline';
+    const { engine, status } = await r.json();
+    return engine === 'sarvam' ? 'sarvam' : status;
   } catch {
     return 'offline';
   }

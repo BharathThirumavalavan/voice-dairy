@@ -1,7 +1,8 @@
-import type { TranscribeResult } from './types';
+import type { SpeechEngine, TranscribeResult } from './types';
 import { markActivity } from './tts';
 import { blobToB64 } from './backup';
 import { apiUrl } from './api';
+import { getState } from './store';
 import { modelState, offlineAllowed, transcribeOffline } from './offlineAsr';
 
 export class TranscribeError extends Error {
@@ -25,10 +26,10 @@ export async function transcribeBlob(blob: Blob, languages: string[], prefer?: s
     res = await fetch(apiUrl('/api/transcribe'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ audio, languages, prefer, context }),
+      body: JSON.stringify({ audio, languages, prefer, context, engine: getState().settings.speechEngine }),
       // A stalled server shows the retry / type-instead sheet, not an endless spinner. At 24 kbps, bytes / 3 is about the
       // recording's length in ms: the server needs ~0.6x that, so a whole long memory (transcribed again) isn't cut off.
-      signal: AbortSignal.timeout(Math.max(20_000, blob.size / 3)),
+      signal: AbortSignal.timeout(Math.max(40_000, blob.size / 3)),
     });
   } catch {
     return offlineOr(new TranscribeError('network', 'Could not reach the server'));
@@ -54,10 +55,11 @@ export async function transcribeBlob(blob: Blob, languages: string[], prefer?: s
 
 const INDIC = /[\u0900-\u0DFF]/;
 
-/** English words Whisper wrote in an Indian script (மீட்டிங்) -> English letters. One Gemini call per memory, not per clip.
- *  Unchanged when there is nothing to fix or on any failure. */
-export async function fixScript<T extends { text: string; words: { w: string; p: number }[]; detectedLanguage: string | null }>(r: T): Promise<T> {
-  if (!r.detectedLanguage || r.detectedLanguage === 'en' || !INDIC.test(r.text)) return r;
+/** English words Whisper or Google wrote in an Indian script (மீட்டிங்) -> English letters. One Gemini call per memory, not per clip.
+ *  Unchanged when there is nothing to fix (Sarvam already writes English in English letters) or on any failure. */
+export async function fixScript<T extends Pick<TranscribeResult, 'text' | 'words' | 'detectedLanguage' | 'engine' | 'fallbackReason'>>(r: T): Promise<T> {
+  const sarvamOnly = r.engine === 'sarvam' && !r.fallbackReason;
+  if (sarvamOnly || !r.detectedLanguage || r.detectedLanguage === 'en' || !INDIC.test(r.text)) return r;
   try {
     const res = await fetch(apiUrl('/api/fix-script'), {
       method: 'POST',
@@ -73,13 +75,14 @@ export async function fixScript<T extends { text: string; words: { w: string; p:
   }
 }
 
-export async function engineStatus(): Promise<{ engine: 'wispr' | 'local' | 'offline'; understanding: 'gemini' | 'local' }> {
+/** `engines`: what Settings may offer (sarvam only when the server allows it and has its key). */
+export async function engineStatus(): Promise<{ engine: SpeechEngine | 'offline'; engines: ('sarvam' | 'whisper')[]; understanding: 'gemini' | 'local' }> {
   try {
     const r = await fetch(apiUrl('/api/health'));
     if (!r.ok) throw new Error();
     const j = await r.json();
-    return { engine: j.engine, understanding: j.understanding ?? 'local' };
+    return { engine: j.engine, engines: Array.isArray(j.engines) ? j.engines : [], understanding: j.understanding ?? 'local' };
   } catch {
-    return { engine: 'offline', understanding: 'local' };
+    return { engine: 'offline', engines: [], understanding: 'local' };
   }
 }

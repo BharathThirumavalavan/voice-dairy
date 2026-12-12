@@ -1,9 +1,10 @@
 import { useCallback, useRef, useState } from 'react';
 import { useRecorder } from './recorder';
 import { createStreamTranscriber } from './streamTranscribe';
+import type { TranscribeResult } from './types';
 
 /** undefined = cancelled (step changed); null = nothing understandable was heard. */
-export type Heard = { text: string; blob: Blob; durationSec: number } | null | undefined;
+export type Heard = (Pick<TranscribeResult, 'text' | 'engine' | 'fallbackReason'> & { blob: Blob; durationSec: number }) | null | undefined;
 
 /** One spoken reply: listen until the person stops talking, then transcribe.
  *  Rejects if the mic can't start (see `error`) or transcription fails (TranscribeError), so callers can tell "silence" from "offline". */
@@ -38,7 +39,7 @@ export function useListen() {
       setPhase('idle');
       if (cancelled.current) return undefined;
       if (r.silent || !r.text.trim()) return null;
-      return { text: r.text.trim(), blob: res.blob, durationSec: res.durationSec };
+      return { text: r.text.trim(), engine: r.engine, fallbackReason: r.fallbackReason, blob: res.blob, durationSec: res.durationSec };
     } catch (e) {
       setPhase('idle');
       if (cancelled.current) return undefined;

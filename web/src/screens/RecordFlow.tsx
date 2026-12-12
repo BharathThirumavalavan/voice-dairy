@@ -12,6 +12,7 @@ import { type Reminder, setReminder } from '../lib/reminders';
 import { type Live, startLiveSpeech } from '../lib/liveSpeech';
 import { inCrisis } from '../lib/safety';
 import { SupportCard } from '../components/SupportCard';
+import { DiaryInk, DiaryPage } from '../components/DiaryPage';
 import { ReadAloud } from '../components/ReadAloud';
 import { CATEGORIES, EMOTIONS, memoryDateFrom, summarize } from '../lib/memoryAI';
 import { useRecorder } from '../lib/recorder';
@@ -25,7 +26,6 @@ import { UNSURE_P, checkVoice } from '../lib/voiceChecks';
 
 type Step = 'record' | 'processing' | 'confirm' | 'reflect' | 'review';
 type Problem = 'silence' | 'noisy' | 'network' | 'audio' | 'denied' | 'unsupported' | null;
-type EngineNote = Engine | 'fallback';
 
 /** The golden demo memory: a person, a feeling and a reminder, so every part of the app shows. */
 const DEMO: Record<string, string> = {
@@ -39,19 +39,22 @@ export function RecordFlow() {
   const { settings } = useAppState();
   const { query } = useRoute();
   const rec = useRecorder();
+  const today = new Date().toLocaleDateString(locale, { dateStyle: 'full' });
 
   const [step, setStep] = useState<Step>('record');
   const [stage, setStage] = useState(0);
   const [problem, setProblem] = useState<Problem>(null);
   const [audio, setAudio] = useState<{ id: string; blob: Blob; durationSec: number } | null>(null);
   const [stats, setStats] = useState({ peak: 1, avgRms: 0 });
-  const [live, setLive] = useState('');
+  const [live, setLive] = useState({ f: '', i: '' }); // recognizer's settled words, and the ones it may still change
   const [liveFinal, setLiveFinal] = useState('');
-  const [partial, setPartial] = useState(''); // transcript of the clips finished so far, shown while the last one is pending
+  const [partial, setPartial] = useState('');
+  const liveBox = useRef<HTMLDivElement>(null);
+  const sideBox = useRef<HTMLDivElement>(null); // transcript of the clips finished so far, shown while the last one is pending
   const tx = useRef<ReturnType<typeof createStreamTranscriber> | null>(null);
   const [text, setText] = useState('');
   const [words, setWords] = useState<{ w: string; p: number }[]>([]);
-  const [engine, setEngine] = useState<EngineNote>('typed');
+  const [engine, setEngine] = useState<Engine>('typed');
   const [detected, setDetected] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [fixIdx, setFixIdx] = useState<number | null>(null);
@@ -69,6 +72,7 @@ export function RecordFlow() {
   const liveRef = useRef<Live | null>(null);
   // What the phone/browser recognizer heard for the latest recording; used when the speech server can't be reached.
   const heardRef = useRef<Promise<string>>(Promise.resolve(''));
+  const draftSaved = useRef<Promise<void>>(Promise.resolve());
   const locRef = useRef<Memory['location']>(undefined);
   const started = useRef(false);
   const voice = useListen();
@@ -109,7 +113,7 @@ export function RecordFlow() {
   const recording = rec.state === 'recording' || rec.state === 'paused';
 
   async function onStart() {
-    setLive(''); setPartial('');
+    setLive({ f: '', i: '' }); setPartial('');
     const stream = createStreamTranscriber(CANDIDATES, setPartial, getState().settings.speechLang);
     tx.current = stream;
     // Default: a pause to think must not end the memory, so only a full minute of silence stops it. Hands-free (opt-in)
@@ -118,7 +122,10 @@ export function RecordFlow() {
     // 5 s measured as accurate as 10 s (0.97 vs script); 4 s dropped to 0.87 and 3 s to 0.52, so don't go lower.
     const quiet = getState().settings.handsFree ? { silenceMs: 3_000, noSpeechMs: 12_000 } : { silenceMs: 60_000, noSpeechMs: 60_000 };
     if (await rec.start({ ...quiet, maxMs: 600_000, onAuto: () => onStopRef.current() }, { ms: 5_000, onSegment: stream.add })) {
-      liveRef.current = startLiveSpeech(getState().settings.speechLang, (f, i) => setLive(`${f} ${i}`.trim()));
+      liveRef.current = startLiveSpeech(getState().settings.speechLang, (f, i) => {
+        f = f.trim(); i = i.trim();
+        setLive((l) => (l.f === f && l.i === i ? l : { f, i })); // same object: React skips the re-render
+      });
       // Asked only once the mic is granted: one prompt at a time, and on Android two overlapping prompts crash
       // Capacitor (its web view keeps a single pending permission callback). Fetched while the person talks;
       // denied or slow just means no pin.
@@ -136,7 +143,7 @@ export function RecordFlow() {
     if (!res) return;
     const id = newId();
     setStep('processing'); setStage(0);
-    putAudio(id, res.blob)
+    draftSaved.current = putAudio(id, res.blob)
       .then(() => setDraft({ audioId: id, durationSec: res.durationSec, createdAt: new Date().toISOString() }))
       .catch(() => { /* storage full: still transcribe */ });
     setAudio({ id, blob: res.blob, durationSec: res.durationSec });
@@ -153,8 +160,10 @@ export function RecordFlow() {
       const r = await fixScript(raw); // one Gemini call for the whole memory, only if English words came out in an Indian script
       setStage(2);
       setText(r.text); setWords(r.words); setDetected(r.detectedLanguage);
-      setEngine(r.fallbackReason ? 'fallback' : r.engine);
+      setEngine(r.engine);
       const p = checkVoice(r, s.peak, s.avgRms);
+      // Nothing said: don't keep it as an "unfinished memory" to resume (awaited, so a late draft save can't bring it back).
+      if (p === 'silence') draftSaved.current.then(discardDraft);
       if (p) setProblem(p);
       else { setEditing(false); setStep('confirm'); }
     } catch (e) {
@@ -172,7 +181,7 @@ export function RecordFlow() {
   const typeLive = () => startTyped(liveFinal, liveFinal ? 'browser' : 'typed');
   const applyWords = (w: { w: string; p: number }[]) => { setWords(w); setText(w.map((x) => x.w).join(' ')); setFixIdx(null); };
 
-  function startTyped(initial: string, eng: EngineNote) {
+  function startTyped(initial: string, eng: Engine) {
     rec.cancel(); liveRef.current?.stop(); liveRef.current = null; // a mic prompt still open must not start recording behind the typing
     setProblem(null); setText(initial); setWords([]); setEngine(eng); setEditing(true); setStep('confirm');
   }
@@ -261,7 +270,7 @@ export function RecordFlow() {
     }
     if (heard === undefined) return; // cancelled
     if (!heard) { setVoiceMsg(t('type.voiceNothing')); return; }
-    const said = (await fixScript({ text: heard.text, words: [], detectedLanguage: settings.speechLang })).text;
+    const said = (await fixScript({ ...heard, words: [], detectedLanguage: settings.speechLang })).text;
     setText((x) => (x.trim() ? `${x.trimEnd()} ${said}` : said));
     setWords([]);
   }
@@ -318,7 +327,7 @@ export function RecordFlow() {
     saveMemory({
       id, createdAt: now.toISOString(), memoryDate: memoryDateFrom(text, now).toISOString(),
       language: detected ?? settings.speechLang, originalTranscript: text.trim(), transcriptStatus: 'confirmed',
-      engine: engine === 'fallback' ? 'local' : engine, followUps: answers, ai: { ...ai, summary: summarize(text) },
+      engine, followUps: answers, ai: { ...ai, summary: summarize(text) },
       audioId: audio?.id, durationSec: audio?.durationSec, location: locRef.current, favourite: false,
     });
     setDraft(null);
@@ -366,10 +375,22 @@ export function RecordFlow() {
     return () => { root.removeProperty('--status-bg'); };
   }, [step]);
 
+  const sideDiary = settings.diaryStyle && step === 'record';
+  // Keep the newest words in view as they arrive (the live text sits in a fixed-height, scrolling area).
+  useEffect(() => {
+    for (const el of [liveBox.current, sideBox.current]) el?.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+  }, [live, partial]);
+  const diaryPage = (
+    <DiaryPage date={today} className="lg:flex-1">
+      {/* Chrome's words once it has any (settled or not); the server's 5 s text only until then: never both at once */}
+      <DiaryInk final={live.f || live.i ? live.f : partial} interim={live.i} writing={rec.state === 'recording'} />
+    </DiaryPage>
+  );
+
   return (
-    <div key={step} className="fade-in mx-auto flex h-(--app-h) w-full max-w-[640px] flex-col gap-4 overflow-hidden px-5 pt-8 pb-4 sm:px-8">
+    <div key={step} className={`fade-in mx-auto flex h-(--app-h) w-full max-w-[640px] flex-col gap-4 overflow-hidden px-5 pt-8 pb-4 sm:px-8 ${sideDiary ? 'lg:max-w-[1180px] lg:flex-row lg:gap-10' : ''}`}>
       {step === 'record' && (
-        <div className="flex min-h-0 flex-1 flex-col items-center gap-5 text-center">
+        <div className="flex min-h-0 flex-1 flex-col items-center gap-5 text-center lg:min-w-0">
           {/* full-bleed wash so the tint has no hard box edges */}
           <div aria-hidden className="pointer-events-none fixed inset-x-0 top-0 -z-10 h-[60dvh]"
             style={{ background: 'linear-gradient(180deg, var(--color-lav-soft) 0%, transparent 100%)' }} />
@@ -394,12 +415,16 @@ export function RecordFlow() {
             <>
               <span className="text-[2.75rem] font-bold tabular-nums" aria-live="off">{fmtDuration(rec.elapsed)}</span>
               <Waveform meter={rec.meter} />
-              <div className="min-h-0 w-full flex-1 overflow-y-auto">
-                {live && (
-                  <div className="rounded-[18px] border border-line bg-surface px-4 py-3 text-left text-[1.0625rem] text-muted">
-                    <Label>{t('rec.liveText')}</Label>{live}
-                  </div>
-                )}
+              <div ref={liveBox} className="min-h-0 w-full flex-1 overflow-y-auto">
+                {settings.diaryStyle
+                  // Shown from the first second, and fed by the server's 5 s transcript when the browser recognizer is silent
+                  // (no Web Speech API, or it doesn't support the language).
+                  ? <div className="lg:hidden">{diaryPage}</div>
+                  : (live.f || live.i) && (
+                    <div className="rounded-[18px] border border-line bg-surface px-4 py-3 text-left text-[1.0625rem] text-muted">
+                      <Label>{t('rec.liveText')}</Label>{`${live.f} ${live.i}`.trim()}
+                    </div>
+                  )}
               </div>
               <div className="grid w-full grid-cols-2 gap-3.5">
                 {rec.state === 'paused'
@@ -419,6 +444,8 @@ export function RecordFlow() {
           )}
         </div>
       )}
+      {/* Desktop: the page sits beside the controls, open and waiting before the first word. Phones keep it inline above. */}
+      {sideDiary && <div ref={sideBox} className="hidden min-h-0 lg:flex lg:flex-[1.2] lg:flex-col lg:overflow-y-auto">{diaryPage}</div>}
 
       {step === 'processing' && (
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-6 overflow-y-auto" aria-live="polite">
@@ -434,7 +461,9 @@ export function RecordFlow() {
               </li>
             ))}
           </ol>
-          {partial && <p className="m-0 w-full rounded-[18px] border border-line bg-surface px-4 py-3 text-left text-[1.0625rem] text-muted">{partial}</p>}
+          {partial && (settings.diaryStyle
+            ? <DiaryPage date={today}><DiaryInk final={partial} /></DiaryPage>
+            : <p className="m-0 w-full rounded-[18px] border border-line bg-surface px-4 py-3 text-left text-[1.0625rem] text-muted">{partial}</p>)}
         </div>
       )}
 
@@ -456,15 +485,12 @@ export function RecordFlow() {
                 <p className="m-0 text-sm text-muted">{t('confirm.wisprTip')}</p>
               </>
             ) : (
-              <div className="flex items-start gap-2">
-              <p className="m-0 flex-1 text-[1.375rem] leading-relaxed font-medium">
+              <p className="m-0 text-[1.375rem] leading-relaxed font-medium">
                 {words.length ? words.map((w, i) => w.p < UNSURE_P ? (
                   <button key={i} onClick={() => { setFixIdx(i); setFixValue(w.w); }}
                     className="mx-0.5 rounded-md bg-mark px-1 font-semibold text-mark-ink underline decoration-wavy decoration-[#C99400] underline-offset-[5px] cursor-pointer">{w.w}</button>
                 ) : <span key={i}>{w.w} </span>) : text}
               </p>
-              <ReadAloud text={text} />
-              </div>
             )}
             {audio && <div className="border-t border-line pt-3.5"><AudioPlayer blob={audio.blob} compact /></div>}
           </Card>
@@ -495,7 +521,7 @@ export function RecordFlow() {
             <Label>{t('reflect.understood')}</Label>
             <input value={ai.title} onChange={(e) => setAi({ ...ai, title: e.target.value })} aria-label={t('reflect.titleLabel')}
               className="rise rounded-xl border-[1.5px] border-transparent bg-transparent px-1 text-[1.375rem] font-bold text-ink outline-none hover:border-line focus:border-primary [--d:120ms]" />
-            <p className="rise m-0 text-base text-body [--d:200ms]">{summarize(text)}</p>
+            {summarize(text) && <p className="rise m-0 text-base text-body [--d:200ms]">{summarize(text)}</p>}
             <div className="rise-kids flex flex-wrap gap-2 [--d:280ms]">
               {(showAllEmotions ? EMOTIONS : ai.emotions).map((e) => (
                 <button key={e} aria-pressed={ai.emotions.includes(e)} onClick={() => setAi({ ...ai, emotions: ai.emotions.includes(e) ? ai.emotions.filter((x) => x !== e) : [...ai.emotions, e] })}
@@ -594,13 +620,13 @@ export function RecordFlow() {
               {ai.people.map((p) => <Chip key={p} tone="lav">{p}</Chip>)}
             </div>
             <div className="border-t border-line pt-3">
-              <div className="flex items-center justify-between gap-2"><Label>{t('review.whatYouSaid')}</Label><ReadAloud text={text} /></div>
+              <Label>{t('review.whatYouSaid')}</Label>
               <p className="m-0 mt-1 text-[1.0625rem]">{text}</p>
             </div>
             {answers.map((a) => (
               <div key={a.question}><Label>{t('review.followUp')}</Label><p className="m-0 mt-1 text-[0.9375rem] text-muted">{a.question}</p><p className="m-0 text-[1.0625rem]">{a.answer}</p></div>
             ))}
-            <div className="rounded-2xl bg-soft px-3.5 py-3"><Label>{t('review.summary')}</Label><p className="m-0 mt-1 text-base text-body">{summarize(text)}</p></div>
+            {summarize(text) && <div className="rounded-2xl bg-soft px-3.5 py-3"><Label>{t('review.summary')}</Label><p className="m-0 mt-1 text-base text-body">{summarize(text)}</p></div>}
           </Card>
           </div>
           <div className={actions}>
