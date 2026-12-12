@@ -6,9 +6,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 import engines
+import privacy
 from main import app
 
-client = TestClient(app)
+client = TestClient(app, headers={"X-Diary-Mode": "standard"})
 
 
 wav_bytes = engines.to_wav
@@ -30,6 +31,13 @@ GOOGLE_OK = (200, {"status": "completed", "steps": [{"content": [{"type": "text"
 
 
 @pytest.fixture(autouse=True)
+def standard_mode():
+    chosen = privacy._standard.set(True)
+    yield
+    privacy._standard.reset(chosen)
+
+
+@pytest.fixture(autouse=True)
 def no_speech_keys(monkeypatch):
     monkeypatch.setattr(engines, "gemini_rest_until", 0.0)
     monkeypatch.delenv("SARVAM_API_KEY", raising=False)
@@ -45,7 +53,7 @@ def services(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "g-test")
     monkeypatch.setattr(engines, "has_speech", lambda s: True)
     monkeypatch.setattr(engines, "transcribe_local", lambda s, c, p=None, x=None: {"text": "vanakkam", "engine": "local"})
-    replies, calls = {engines.SARVAM_URL: SARVAM_OK, engines.GOOGLE_URL: GOOGLE_OK}, []
+    replies, calls = {engines.SARVAM_SPEECH_URL: SARVAM_OK, engines.GOOGLE_SPEECH_URL: GOOGLE_OK}, []
 
     def post(url, **kw):
         calls.append((url, kw))
@@ -68,12 +76,12 @@ def test_sarvam_answers_first(services):
     _, calls = services
     r = heard()
     assert r["text"] == "Office-ல meeting இருந்துச்சு." and r["engine"] == "sarvam" and r["detectedLanguage"] == "ta"
-    assert "fallbackReason" not in r and [url for url, _ in calls] == [engines.SARVAM_URL]
+    assert "fallbackReason" not in r and [url for url, _ in calls] == [engines.SARVAM_SPEECH_URL]
 
 
 def test_google_answers_when_sarvam_fails(services):
     replies, _ = services
-    replies[engines.SARVAM_URL] = (429, {})
+    replies[engines.SARVAM_SPEECH_URL] = (429, {})
     r = heard()
     assert r["text"] == "மீட்டிங் இருந்துச்சு." and r["engine"] == "google" and r["detectedLanguage"] == "ta"
     assert r["fallbackReason"] == "sarvam_unavailable"
@@ -81,11 +89,11 @@ def test_google_answers_when_sarvam_fails(services):
 
 def test_google_gets_a_second_turn_when_overloaded(services, monkeypatch):
     replies, calls = services
-    replies[engines.SARVAM_URL] = (500, {})
+    replies[engines.SARVAM_SPEECH_URL] = (500, {})
     post = engines.http.post
 
     def overloaded_once(url, **kw):
-        replies[engines.GOOGLE_URL] = GOOGLE_OK if any(u == engines.GOOGLE_URL for u, _ in calls) else (503, {})
+        replies[engines.GOOGLE_SPEECH_URL] = GOOGLE_OK if any(u == engines.GOOGLE_SPEECH_URL for u, _ in calls) else (503, {})
         return post(url, **kw)
 
     monkeypatch.setattr(engines.http, "post", overloaded_once)
@@ -94,7 +102,7 @@ def test_google_gets_a_second_turn_when_overloaded(services, monkeypatch):
 
 def test_whisper_answers_when_both_services_fail(services):
     replies, _ = services
-    replies[engines.SARVAM_URL] = replies[engines.GOOGLE_URL] = (500, {})
+    replies[engines.SARVAM_SPEECH_URL] = replies[engines.GOOGLE_SPEECH_URL] = (500, {})
     assert heard() == {"text": "vanakkam", "engine": "local", "fallbackReason": "sarvam_unavailable"}
 
 

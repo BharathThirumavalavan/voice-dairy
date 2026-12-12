@@ -15,14 +15,19 @@ from functools import lru_cache
 import httpx
 import numpy as np
 
-http = httpx.Client()  # one keep-alive pool: Sarvam/Gemini calls skip a TLS handshake each time
+import privacy
+import safety
+
+http = httpx.Client(event_hooks={"request": [lambda _: privacy.allow_outside_call()]})  # one keep-alive pool: Sarvam/Gemini calls skip a TLS handshake each time
 
 log = logging.getLogger("engines")
 
-SARVAM_URL = "https://api.sarvam.ai/speech-to-text"
+SARVAM_URL = (os.getenv("SARVAM_URL") or "https://api.sarvam.ai").rstrip("/")
+GEMINI_URL = (os.getenv("GEMINI_URL") or "https://generativelanguage.googleapis.com").rstrip("/")
+SARVAM_SPEECH_URL = f"{SARVAM_URL}/speech-to-text"
 SARVAM_MODEL = "saaras:v4"
 SARVAM_MAX_S = 28
-GOOGLE_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
+GOOGLE_SPEECH_URL = f"{GEMINI_URL}/v1beta/interactions"
 GOOGLE_MODEL = "gemini-transcribe-1"
 CLOUD_TIMEOUT_S = 8
 DEFAULT_LANGS = ["ta", "en", "hi", "te", "kn", "bn", "mr"]
@@ -53,7 +58,7 @@ def speech_engines() -> list[str]:
 
 
 def sarvam_key() -> str:
-    return os.getenv("SARVAM_API_KEY", "").strip()
+    return os.getenv("SARVAM_API_KEY", "").strip() if privacy.is_standard() else ""
 
 
 def cloud_engines(asked: str | None = None) -> list[tuple]:
@@ -188,7 +193,7 @@ def transcribe_sarvam(samples: np.ndarray, prefer: str | None, key: str) -> dict
     form = {"model": SARVAM_MODEL, "mode": "codemix", "language_code": f"{known}-IN" if known else "unknown"}
     replies = []
     for piece in split_at_quiet(samples, SARVAM_MAX_S):
-        r = http.post(SARVAM_URL, data=form, files={"file": ("clip.wav", to_wav(piece), "audio/wav")},
+        r = http.post(SARVAM_SPEECH_URL, data=form, files={"file": ("clip.wav", to_wav(piece), "audio/wav")},
                       headers={"api-subscription-key": key}, timeout=CLOUD_TIMEOUT_S)
         r.raise_for_status()
         replies.append(r.json())
@@ -199,7 +204,7 @@ def transcribe_sarvam(samples: np.ndarray, prefer: str | None, key: str) -> dict
 
 def transcribe_google(samples: np.ndarray, prefer: str | None, key: str) -> dict:
     audio = {"type": "audio", "data": base64.b64encode(to_wav(samples)).decode(), "mime_type": "audio/wav"}
-    r = http.post(GOOGLE_URL, json={"model": GOOGLE_MODEL, "input": [audio]}, headers={"x-goog-api-key": key}, timeout=CLOUD_TIMEOUT_S)
+    r = http.post(GOOGLE_SPEECH_URL, json={"model": GOOGLE_MODEL, "input": [audio]}, headers={"x-goog-api-key": key}, timeout=CLOUD_TIMEOUT_S)
     r.raise_for_status()
     reply = r.json()
     if reply["status"] != "completed":
@@ -485,7 +490,7 @@ GEMINI_FALLBACKS = ["gemini-3.5-flash-lite", "gemini-3.8-flash"]
 
 
 def gemini_key() -> str:
-    return os.getenv("GEMINI_API_KEY", "").strip()
+    return os.getenv("GEMINI_API_KEY", "").strip() if privacy.is_standard() else ""
 
 
 INDIC = re.compile("[\u0900-\u0DFF]")
@@ -514,6 +519,8 @@ TAG_RE = re.compile(rf"[a-z][a-z'-]*|{INDIC.pattern}+")  # one word: English let
 
 
 def analyze_gemini(text: str, ui_lang: str, now: str = "") -> dict:
+    if safety.in_crisis(text):
+        raise ValueError("kept from Gemini")
     user = json.dumps({"reply_language": LANG_NAMES.get(ui_lang, "English"), "now": now, "memory": redact(text)}, ensure_ascii=False)
     data = gemini_in_script(ANALYZE_SYSTEM, user, ANALYZE_SCHEMA, ui_lang, lambda d: [d.get("title"), *(d.get("followUps") or [])])
     place = data.get("place")
@@ -730,7 +737,7 @@ def _gemini_json(system: str, user: str, schema: dict, budget: float | None = No
         body = {"systemInstruction": {"parts": [{"text": system}]},
                 "contents": [{"role": "user", "parts": [{"text": user}]}], "generationConfig": cfg}
         try:
-            r = http.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+            r = http.post(f"{GEMINI_URL}/v1beta/models/{model}:generateContent",
                            headers={"x-goog-api-key": gemini_key()}, json=body, timeout=attempt)
             if r.status_code in (401, 403):
                 r.raise_for_status()
@@ -803,7 +810,7 @@ def english_in_latin(result: dict) -> dict:
     native = re.compile(f"[{block}]")
     # An English word, optionally with a short native case ending after a hyphen ("office-ல"), not a whole word.
     latin_word = re.compile(f"^[A-Za-z][A-Za-z'’]*(?:-[{block}]{{1,6}})?$")
-    if not native.search(text):
+    if not native.search(text) or safety.in_crisis(text):
         return result
     try:
         # Once per memory on the whole transcript, so more words to list than a clip had; still short, the user is waiting to see the text.
@@ -939,6 +946,10 @@ def _cell(v) -> str:
 
 
 def answer_gemini(question: str, memories: list[dict], ui_lang: str, today: str, earlier: list[dict] | None = None) -> dict:
+    if safety.in_crisis(question):
+        raise ValueError("kept from Gemini")
+    memories = [m for m in memories if not safety.in_crisis(f"{m['title']} {m['text']}")]
+    earlier = [e for e in earlier or [] if not safety.in_crisis(f"{e['question']} {e['answer']}")]
     # told: when it was recorded; only when it differs from when it happened ("yesterday"), so most rows stay short.
     rows = "\n".join("|".join(_cell(v) for v in (m["id"], m["date"], ago(m["date"], today),
                                                   ago(m["told"], today) if m.get("told") and _day(m["told"]) != _day(m["date"]) else None,
@@ -946,7 +957,7 @@ def answer_gemini(question: str, memories: list[dict], ui_lang: str, today: str,
                                                   redact(m.get("place")) if m.get("place") else None, m.get("recordedAt"),
                                                   " ".join(t[:30] for t in m.get("tags") or []), redact(m["text"])))
                      for m in memories)
-    said = " ".join(f"Q: {_cell(redact(e['question']))} A: {_cell(redact(e['answer']))}" for e in earlier or [])
+    said = " ".join(f"Q: {_cell(redact(e['question']))} A: {_cell(redact(e['answer']))}" for e in earlier)
     user = (f"today: {today}\nreply_language: {LANG_NAMES.get(ui_lang, 'English')}\n"
             + (f"earlier: {said}\n" if said else "") + f"question: {_cell(redact(question))}\n"
             f"memories[{len(memories)}]: id|date|when|told|title|feelings|place|recorded_at|tags|text\n{rows}")
@@ -964,6 +975,7 @@ _place_last = 0.0
 
 def place_name(lat: float, lon: float, lang: str) -> str | None:
     """'Bengaluru, Karnataka' for a point, in `lang`; None when OpenStreetMap knows no city or state there."""
+    privacy.allow_outside_call()
     # 2 decimals (~1 km): enough for a city, and the exact spot never leaves this server.
     key = (round(lat, 2), round(lon, 2), lang)
     if key in _places:
