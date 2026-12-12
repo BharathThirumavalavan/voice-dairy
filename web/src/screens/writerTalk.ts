@@ -6,7 +6,7 @@ import { transcribeRecording } from '../lib/longAudio';
 import { type Reminder, localNow, setReminder } from '../lib/reminders';
 import { inCrisis } from '../lib/safety';
 import { getState } from '../lib/store';
-import { applyWriterReply, attachVoice, flushChanges } from '../lib/sync';
+import { applyWriterReply, attachVoice, flushChanges, recheckServer } from '../lib/sync';
 import { speak, stopSpeaking } from '../lib/tts';
 import { plainAnswer, wordsOf } from './plainAnswer';
 import type { Voice } from './useVoiceNote';
@@ -123,6 +123,7 @@ function newTalk(uiLang: string) {
         text: said.text, history: historyBefore(said), lang: getState().settings.speechLang, now: localNow(), focusMemoryId: focus,
       });
     } catch (e) {
+      recheckServer();
       return keepUnsent(said, reasonFor(e));
     }
     await take(reply, said, !!said.voice);
