@@ -39,17 +39,19 @@ In private mode every request below answers 403, except `DELETE /api/diary`.
 | `POST /api/diary` | none | 201 `{secret}` |
 | `DELETE /api/diary` | none | 204; removes every memory and file. Repeating it is fine. |
 | `GET /api/memories` | none | `{memories: StoredMemory[]}` |
-| `PUT /api/memories/{id}` | `{memory, baseVersion}`; null for a new one | `{version}`, or 409 with the current `StoredMemory`. Repeating the same write is fine. |
+| `PUT /api/memories/{id}` | `{memory, baseVersion}`; null for a new one | `{version}`, or 409 with the current `StoredMemory`. Repeating the same write is fine. 409 with `null` when a memory that had a version is gone. |
 | `DELETE /api/memories/{id}` | none | 204; removes its files too |
 | `GET /api/files` | none | `{ids: string[]}` |
-| `PUT /api/files/{id}?memoryId=` | the bytes, with their content type | 204 |
+| `PUT /api/files/{id}?memoryId=` | the bytes, with their content type, at most 40 MB | 204; 404 until that memory is saved, so the memory is sent before its files. Sending a file again replaces it. |
 | `GET /api/files/{id}` | none | the bytes |
 | `DELETE /api/files/{id}` | none | 204 |
 | `POST /api/writer` | `WriterAsk` | `WriterReply` |
 | `POST /api/writer/proposals/{id}/confirm` | none | `WriterReply`; 409 when the memory changed, 410 when it expired or was used |
 | `DELETE /api/writer/proposals/{id}` | none | 204 |
 
-`StoredMemory` is `{memory, version}`. A `memory` is the app's `Memory` type (`web/src/lib/types.ts`). A hidden memory is refused with 422. File ids are the app's `audioId` and photo ids. An unknown diary is 401; another diary's memory or file is 404, the same as a missing one.
+`StoredMemory` is `{memory, version}`. A `memory` is the app's `Memory` type (`web/src/lib/types.ts`). A hidden memory is refused with 422. File ids are the app's `audioId` and photo ids. An unknown diary is 401; another diary's memory or file is 404, the same as a missing one. 413 is a memory over 1 MB or a file over 40 MB. 503 means storage cannot be reached: nothing was lost, and the same request can be repeated after `Retry-After` seconds.
+
+A memory's versions only go up, but they can skip numbers. A memory that is removed and added again never gets an old number back.
 
 The `WriterAsk`, `WriterReply` and `Proposal` types are in `web/src/lib/diaryApi.ts`, with the same field names on the server.
 
