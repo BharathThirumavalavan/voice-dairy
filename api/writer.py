@@ -10,6 +10,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+import db
 import diary
 import engines
 import privacy
@@ -495,54 +496,27 @@ def answered(plan: Plan, book: Book, names: list[str], lang: str) -> tuple[str, 
     return (found["answer"], found["memoryIds"]) if found["answer"] else (plan.reply, names)
 
 
-PROPOSALS_TABLE = """CREATE TABLE IF NOT EXISTS writer_proposals (
-    id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
-    diary_id BIGINT UNSIGNED NOT NULL,
-    memory_id VARCHAR(100) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-    version BIGINT UNSIGNED NOT NULL,
-    removal JSON NOT NULL,
-    expires_at DATETIME NOT NULL,
-    FOREIGN KEY (diary_id) REFERENCES diaries (id) ON DELETE CASCADE
-)"""
+def keep_proposal(diary_id: int, memory_id: str, version: int, removal: dict) -> str:
+    proposal_id = uuid.uuid4().hex
+    with db.transaction() as cursor:
+        cursor.execute("DELETE FROM writer_proposals WHERE expires_at <= UTC_TIMESTAMP()")
+        cursor.execute("INSERT INTO writer_proposals (id, diary_id, memory_id, version, removal, expires_at)"
+                       " VALUES (%s, %s, %s, %s, %s, UTC_TIMESTAMP() + INTERVAL %s MINUTE)",
+                       (proposal_id, diary_id, memory_id, version, json.dumps(removal), PROPOSAL_MINUTES))
+    return proposal_id
 
 
-class Proposals:
-
-    def __init__(self):
-        self.table_ready = False
-
-    @contextmanager
-    def cursor(self):
-        import db
-        if not self.table_ready:
-            with db.transaction() as cursor:
-                cursor.execute(PROPOSALS_TABLE)
-            self.table_ready = True
-        with db.transaction() as cursor:
-            yield cursor
-
-    def keep(self, diary_id: int, memory_id: str, version: int, removal: dict) -> str:
-        proposal_id = uuid.uuid4().hex
-        with self.cursor() as cursor:
-            cursor.execute("DELETE FROM writer_proposals WHERE expires_at <= UTC_TIMESTAMP()")
-            cursor.execute("INSERT INTO writer_proposals (id, diary_id, memory_id, version, removal, expires_at)"
-                           " VALUES (%s, %s, %s, %s, %s, UTC_TIMESTAMP() + INTERVAL %s MINUTE)",
-                           (proposal_id, diary_id, memory_id, version, json.dumps(removal), PROPOSAL_MINUTES))
-        return proposal_id
-
-    def find(self, diary_id: int, proposal_id: str) -> tuple[str, int, dict] | None:
-        with self.cursor() as cursor:
-            cursor.execute("SELECT memory_id, version, removal FROM writer_proposals"
-                           " WHERE id = %s AND diary_id = %s AND expires_at > UTC_TIMESTAMP()", (proposal_id, diary_id))
-            row = cursor.fetchone()
-        return (row[0], row[1], json.loads(row[2])) if row else None
-
-    def drop(self, diary_id: int, proposal_id: str):
-        with self.cursor() as cursor:
-            cursor.execute("DELETE FROM writer_proposals WHERE id = %s AND diary_id = %s", (proposal_id, diary_id))
+def find_proposal(diary_id: int, proposal_id: str) -> tuple[str, int, dict] | None:
+    with db.transaction() as cursor:
+        cursor.execute("SELECT memory_id, version, removal FROM writer_proposals"
+                       " WHERE id = %s AND diary_id = %s AND expires_at > UTC_TIMESTAMP()", (proposal_id, diary_id))
+        row = cursor.fetchone()
+    return (row[0], row[1], json.loads(row[2])) if row else None
 
 
-proposals = Proposals()
+def drop_proposal(diary_id: int, proposal_id: str):
+    with db.transaction() as cursor:
+        cursor.execute("DELETE FROM writer_proposals WHERE id = %s AND diary_id = %s", (proposal_id, diary_id))
 
 
 def propose(diary_id: int, stored: diary.StoredMemory, removal: dict, lang: str) -> dict:
@@ -553,7 +527,7 @@ def propose(diary_id: int, stored: diary.StoredMemory, removal: dict, lang: str)
                                   + [memory["followUps"][i]["answer"][s:e] for i, s, e in removal["answers"]])
     elif kind != "memory":
         what["fileId"] = removal["files"][0]
-    return {"id": proposals.keep(diary_id, memory["id"], stored.version, {**removal, "lang": lang}), "memoryId": memory["id"],
+    return {"id": keep_proposal(diary_id, memory["id"], stored.version, {**removal, "lang": lang}), "memoryId": memory["id"],
             "title": memory["ai"]["title"], "memoryDate": memory["memoryDate"], "version": stored.version, "kind": kind, **what}
 
 
@@ -634,7 +608,7 @@ def ask_writer(ask: WriterAsk, diary_id: int = Depends(diary.current_diary)):
 
 @router.post("/api/writer/proposals/{proposal_id}/confirm")
 def confirm(proposal_id: str, diary_id: int = Depends(diary.current_diary)):
-    found = proposals.find(diary_id, proposal_id)
+    found = find_proposal(diary_id, proposal_id)
     if not found:
         raise HTTPException(410, "the proposal expired or was used")
     memory_id, version, removal = found
@@ -642,13 +616,13 @@ def confirm(proposal_id: str, diary_id: int = Depends(diary.current_diary)):
     stored = diary.get_memory(diary_id, memory_id)
     finishing = stored and files and files[0] not in recordings_of(stored.memory) + photos_of(stored.memory)
     if not stored or (stored.version != version and not finishing):
-        proposals.drop(diary_id, proposal_id)
+        drop_proposal(diary_id, proposal_id)
         raise HTTPException(409, "the memory changed")
 
     with unless_changed():
         if kind == "memory":
             diary.delete_memory(diary_id, memory_id, version)
-            proposals.drop(diary_id, proposal_id)
+            drop_proposal(diary_id, proposal_id)
             return writer_reply(line(lang, "gone"), removedMemoryIds=[memory_id],
                                 removedFileIds=recordings_of(stored.memory) + photos_of(stored.memory))
         memory = deepcopy(stored.memory)
@@ -661,7 +635,7 @@ def confirm(proposal_id: str, diary_id: int = Depends(diary.current_diary)):
             stored = diary.put_memory(diary_id, memory, version)
     if files:
         diary.delete_file(diary_id, files[0])
-    proposals.drop(diary_id, proposal_id)
+    drop_proposal(diary_id, proposal_id)
     reply = line(lang, "gone")
     if following["files"]:
         reply += " " + line(lang, "recording_left" if kind == "words" else "agree")
@@ -671,4 +645,4 @@ def confirm(proposal_id: str, diary_id: int = Depends(diary.current_diary)):
 
 @router.delete("/api/writer/proposals/{proposal_id}", status_code=204)
 def drop(proposal_id: str, diary_id: int = Depends(diary.current_diary)):
-    proposals.drop(diary_id, proposal_id)
+    drop_proposal(diary_id, proposal_id)

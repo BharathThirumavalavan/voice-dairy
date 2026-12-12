@@ -7,12 +7,14 @@ from datetime import date
 import pytest
 from fastapi.testclient import TestClient
 
+import db
 import diary
 import engines
 import writer
 import writer_prompt
 import writer_words
 from main import app
+from test_diary import Phone, needs_mysql
 
 NOW = "2026-12-13T10:30 Sunday"
 MINE, SOMEONE_ELSES = 1, 2
@@ -51,23 +53,24 @@ class DiaryInMemory:
     def delete_file(self, diary_id, file_id):
         self.deleted_files.append(file_id)
 
-    def keep(self, diary_id, memory_id, version, removal):
+    def keep_proposal(self, diary_id, memory_id, version, removal):
         proposal_id = f"p{len(self.kept) + 1}"
         self.kept[proposal_id] = (diary_id, memory_id, version, json.dumps(removal))
         return proposal_id
 
-    def find(self, diary_id, proposal_id):
+    def find_proposal(self, diary_id, proposal_id):
         owner, memory_id, version, removal = self.kept.get(proposal_id) or (None, None, None, "null")
         return (memory_id, version, json.loads(removal)) if owner == diary_id else None
 
-    def drop(self, diary_id, proposal_id):
-        if self.find(diary_id, proposal_id):
+    def drop_proposal(self, diary_id, proposal_id):
+        if self.find_proposal(diary_id, proposal_id):
             self.kept[proposal_id] = None
 
     def take_over(self, patch):
         for name in ("list_memories", "get_memory", "put_memory", "delete_memory", "delete_file"):
             patch.setattr(diary, name, getattr(self, name))
-        patch.setattr(writer, "proposals", self)
+        for name in ("keep_proposal", "find_proposal", "drop_proposal"):
+            patch.setattr(writer, name, getattr(self, name))
         patch.setitem(app.dependency_overrides, diary.current_diary, self.current_diary)
 
 
@@ -445,3 +448,40 @@ def test_taking_words_out_leaves_tidy_sentences():
     assert writer_words.without(text, writer_words.locate("Then home", text)) == "I went, and shouted."
     assert writer_words.without(text, writer_words.locate("I went, and shouted", text)) == "Then home."
     assert writer_words.locate("son", "a song for my son") == [(14, 17)]
+
+
+@needs_mysql
+def test_removals_against_the_real_diary(gemini):
+    phone = Phone().open_diary()
+    for m in (WEDDING, TEMPLE):
+        phone.put(m)
+    phone.upload("audio-w", memory_id="wedding")
+
+    def propose(text, plan):
+        gemini.plans = [plan]
+        return phone.call("POST", "/api/writer", json={"text": text, "lang": "en", "now": NOW}).json()["proposal"]
+
+    def confirm(p, who=phone):
+        return who.call("POST", f"/api/writer/proposals/{p['id']}/confirm")
+
+    p = propose("take out Arun", step("remove_words", memory="m2", words=["I shouted at my son Arun in the morning."]))
+    with db.transaction() as cursor:
+        cursor.execute("SELECT removal FROM writer_proposals WHERE id = %s", (p["id"],))
+        assert "Arun" not in cursor.fetchone()[0]
+    done = confirm(p).json()
+    assert "Arun" not in json.dumps(phone.memories()) and confirm(p).status_code == 410
+    assert confirm(done["proposal"]).json()["removedFileIds"] == ["audio-w"] and phone.file_ids() == []
+
+    p = propose("delete the temple", step("remove_memory", memory="m1"))
+    phone.call("DELETE", "/api/memories/temple")
+    assert confirm(p).status_code == 409
+
+    p = propose("delete the wedding", step("remove_memory", memory="m1"))
+    with db.transaction() as cursor:
+        cursor.execute("UPDATE writer_proposals SET expires_at = UTC_TIMESTAMP() WHERE id = %s", (p["id"],))
+    assert confirm(p).status_code == 410 and len(phone.memories()) == 1
+
+    p = propose("delete the wedding", step("remove_memory", memory="m1"))
+    phone.call("DELETE", "/api/diary")
+    with db.transaction() as cursor:
+        assert not cursor.execute("SELECT id FROM writer_proposals WHERE id = %s", (p["id"],))
