@@ -49,7 +49,9 @@ export function RecordFlow() {
   const [stats, setStats] = useState({ peak: 1, avgRms: 0 });
   const [live, setLive] = useState({ f: '', i: '' }); // recognizer's settled words, and the ones it may still change
   const [liveFinal, setLiveFinal] = useState('');
-  const [partial, setPartial] = useState(''); // transcript of the clips finished so far, shown while the last one is pending
+  const [partial, setPartial] = useState('');
+  const liveBox = useRef<HTMLDivElement>(null);
+  const sideBox = useRef<HTMLDivElement>(null); // transcript of the clips finished so far, shown while the last one is pending
   const tx = useRef<ReturnType<typeof createStreamTranscriber> | null>(null);
   const [text, setText] = useState('');
   const [words, setWords] = useState<{ w: string; p: number }[]>([]);
@@ -375,9 +377,14 @@ export function RecordFlow() {
   }, [step]);
 
   const sideDiary = settings.diaryStyle && step === 'record';
+  // Keep the newest words in view as they arrive (the live text sits in a fixed-height, scrolling area).
+  useEffect(() => {
+    for (const el of [liveBox.current, sideBox.current]) el?.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+  }, [live, partial]);
   const diaryPage = (
     <DiaryPage date={today} className="lg:flex-1">
-      <DiaryInk final={live.f || partial} interim={live.i} writing={rec.state === 'recording'} />
+      {/* Chrome's words once it has any (settled or not); the server's 5 s text only until then: never both at once */}
+      <DiaryInk final={live.f || live.i ? live.f : partial} interim={live.i} writing={rec.state === 'recording'} />
     </DiaryPage>
   );
 
@@ -409,7 +416,7 @@ export function RecordFlow() {
             <>
               <span className="text-[2.75rem] font-bold tabular-nums" aria-live="off">{fmtDuration(rec.elapsed)}</span>
               <Waveform meter={rec.meter} />
-              <div className="min-h-0 w-full flex-1 overflow-y-auto">
+              <div ref={liveBox} className="min-h-0 w-full flex-1 overflow-y-auto">
                 {settings.diaryStyle
                   // Shown from the first second, and fed by the server's 5 s transcript when the browser recognizer is silent
                   // (no Web Speech API, or it doesn't support the language).
@@ -439,7 +446,7 @@ export function RecordFlow() {
         </div>
       )}
       {/* Desktop: the page sits beside the controls, open and waiting before the first word. Phones keep it inline above. */}
-      {sideDiary && <div className="hidden lg:flex lg:flex-[1.2] lg:flex-col">{diaryPage}</div>}
+      {sideDiary && <div ref={sideBox} className="hidden min-h-0 lg:flex lg:flex-[1.2] lg:flex-col lg:overflow-y-auto">{diaryPage}</div>}
 
       {step === 'processing' && (
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-6 overflow-y-auto" aria-live="polite">
