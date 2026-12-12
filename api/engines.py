@@ -231,7 +231,7 @@ def _load_model():
 
     # Half the cores: DhVaani (tts container) uses the other half, so neither starves the other.
     threads = int(os.getenv("WHISPER_THREADS") or 0) or max(1, (os.cpu_count() or 2) // 2)
-    return WhisperModel(os.getenv("WHISPER_MODEL") or "large-v3-turbo", device="cpu", compute_type="int8", download_root="/models", cpu_threads=threads)
+    return WhisperModel(os.getenv("WHISPER_MODEL") or "small", device="cpu", compute_type="int8", download_root="/models", cpu_threads=threads)
 
 
 whisper_state = "loading"  # "loading" -> "ready" | "error"; shown by /api/health
