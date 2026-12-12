@@ -82,4 +82,23 @@ describe('searchIndex', () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(places).toHaveLength(1);
   });
+
+  it('one memory whose place lookup fails does not hold up the others', async () => {
+    placeStatus = 500;
+    const s = await setup([mem('m1', 'x', { location: { lat: 1, lon: 1 }, ai: { ...mem('', '').ai, tags: [] } }), mem('m2', 'kovil ponen')]);
+    await s.enrichMemories();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(s.get('m2').ai.tags).toEqual(['temple', 'கோவில்']);
+  });
+
+  it('a server without a Gemini key is not asked for tags again', async () => {
+    understand.mockResolvedValue({ ai: { mode: 'local' } });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ understanding: 'local' }))));
+    const s = await setup([mem('m1', 'kovil ponen'), mem('m2', 'sambar nalla')]);
+    await s.enrichMemories();
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(understand).toHaveBeenCalledTimes(1);
+    expect(s.get('m1').ai.tags).toBeUndefined();
+  });
 });
+

@@ -194,14 +194,18 @@ export function answer(question: string, memories: Memory[], now = new Date()): 
   const scored = memories
     .filter((m) => { const d = new Date(m.memoryDate); return !range || (d >= range.from && d < range.to); })
     .map((m) => {
-      const hay = searchText(m);
-      const keys = [...(m.ai.tags ?? []), ...(m.placeNames?.names ?? [])];
-      return { m, score: words.filter((w) => hay.includes(w) || tagHit(w, keys)).length };
+      const said = spokenText(m);
+      const own = new Set(said.match(/[\p{L}\p{M}]+/gu) ?? []);
+      const keys = searchKeys(m);
+      // Tags and place names match as whole words or stems only: as substrings "anna" would hit every memory from Anna Nagar.
+      const hit = (w: string) => tagHit(w, keys);
+      return { m, score: words.filter((w) => said.includes(w) || hit(w)).length, strong: words.some((w) => own.has(w) || hit(w)) };
     })
     // A feeling or kind guessed from the question ("school friend" -> nostalgic, "doctor" -> health) adds those memories, but
-    // never drops one whose words or tags match: the memory's own labels are guesses too (none on older memories).
-    .filter((s) => (!emotion || s.m.ai.emotions.includes(emotion) || s.score > 0)
-      && (!category || s.m.ai.category === category || s.score > 0));
+    // never drops one that matches a question word whole: the memory's own labels are guesses too (none on older memories).
+    // A substring ("unhappy" for happy, "prasadam" for sad) doesn't count.
+    .filter((s) => (!emotion || s.m.ai.emotions.includes(emotion) || s.strong)
+      && (!category || s.m.ai.category === category || s.strong));
 
   // With no structured filter, only memories that share a word with the question count as matches.
   const structured = range || emotion || category;
@@ -217,9 +221,13 @@ export const textOf = (m: Memory) => m.editedTranscript ?? m.originalTranscript;
 
 /** Everything searchable about a memory, lowercased — shared by timeline search and Ask. Tags (Gemini, in English and the
  *  speaker's language) let "temple" find a memory that only says கோவில் or kovil. */
-export const searchText = (m: Memory) =>
-  [m.ai.title, m.originalTranscript, m.editedTranscript ?? '', m.ai.people.join(' '), m.ai.place ?? '', ...(m.ai.tags ?? []),
-    ...(m.placeNames?.names ?? []), ...m.followUps.map((f) => f.answer)].join(' ').toLowerCase();
+const spokenText = (m: Memory) =>
+  [m.ai.title, m.originalTranscript, m.editedTranscript ?? '', m.ai.people.join(' '), m.ai.place ?? '',
+    ...m.followUps.map((f) => f.answer)].join(' ').toLowerCase();
+const searchKeys = (m: Memory) => [...(m.ai.tags ?? []), ...(m.placeNames?.names ?? [])];
+
+/** Everything the timeline search box looks through, hidden tags and place names included. */
+export const searchText = (m: Memory) => [spokenText(m), ...searchKeys(m)].join(' ');
 
 /** A question word with a case ending still finds its tag: கோவிலுக்கு -> கோவில், kovilukku -> kovil. Tags under 4 letters
  *  must match whole, or "pon" (phone) would match "ponen" (went). */

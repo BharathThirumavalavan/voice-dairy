@@ -62,7 +62,7 @@ export function Ask() {
           question: q, replyLang: settings.speechLang, today: new Date().toDateString(),
           memories: pool.map((m) => ({
             id: m.id, date: new Date(m.memoryDate).toDateString(), told: new Date(m.createdAt).toDateString(), title: m.ai.title,
-            text: textOf(m).slice(0, 600), emotions: m.ai.emotions, place: m.ai.place, recordedAt: recordedAt(m), tags: m.ai.tags,
+            text: textOf(m).slice(0, 600), emotions: m.ai.emotions, place: m.ai.place, recordedAt: recordedAt(m), tags: m.ai.tags?.slice(0, 16),
           })),
         }),
         signal: AbortSignal.timeout(14000), // server: 9 s across models + 3 s wrong-script retry

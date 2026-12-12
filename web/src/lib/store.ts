@@ -84,7 +84,7 @@ export function parseBackup(data: unknown): Memory[] {
         mode: ai.mode === 'gemini' ? 'gemini' : 'local', title: str(ai.title, 200) || str(m.originalTranscript, 40), summary: str(ai.summary),
         emotions: strs(ai.emotions), category: typeof ai.category === 'string' ? ai.category : null, people: strs(ai.people),
         place: typeof ai.place === 'string' ? ai.place : null,
-        ...(Array.isArray(ai.tags) ? { tags: strs(ai.tags) } : {}), // missing: searchIndex.ts adds them again
+        ...(Array.isArray(ai.tags) ? { tags: strs(ai.tags).slice(0, 16) } : {}), // missing: searchIndex.ts adds them again
       },
       // Recordings aren't in the backup; on another device the memory just shows "no recording".
       audioId: typeof m.audioId === 'string' ? m.audioId : undefined,

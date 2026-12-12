@@ -114,3 +114,25 @@ test('summary is left out when it would repeat most of a short memory', () => {
   const long = 'Went to the temple. Met my sister. Then we had lunch at her house and talked about the old days for hours.';
   expect(summarize(long)).toBe('Went to the temple. Met my sister.');
 });
+
+describe('answer: hidden words match whole, never inside another word', () => {
+  const at = (id: string, text: string, extra: Partial<Memory['ai']> = {}, placeNames?: string[]) => {
+    const m = mem(id, new Date(2026, 10, 10), text);
+    m.ai = { ...m.ai, ...extra };
+    if (placeNames) m.placeNames = { at: '1,1', names: placeNames };
+    return m;
+  };
+
+  it('"unhappy" is not a happy memory, and "prasadam" is not a sad one', () => {
+    const unhappy = at('unhappy', 'I was so unhappy today', { emotions: ['sad'] });
+    const temple = at('temple', 'kovil la prasadam saapten', { emotions: ['calm'] });
+    expect(answer('When was I happy?', [unhappy, temple], NOW).matches.map((m) => m.id)).toEqual([]);
+    expect(answer('When was I sad?', [temple], NOW).matches.map((m) => m.id)).toEqual([]);
+  });
+
+  it('a town name is not found by a word inside it', () => {
+    const nagar = at('nagar', 'Bought vegetables', {}, ['anna nagar', 'chennai']);
+    expect(answer('When did I meet anna?', [nagar], NOW).matches).toEqual([]);
+    expect(answer('What did I do in chennai?', [nagar], NOW).matches.map((m) => m.id)).toEqual(['nagar']);
+  });
+});
