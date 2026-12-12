@@ -186,8 +186,9 @@ function newTalk(uiLang: string) {
     const line = question();
     if (!line?.reminder) return;
     stopSpeaking();
-    revise(line.id, { reminder: { ...line.reminder, answered: yes ? 'yes' : 'no' } });
-    if (yes) toast(t((await setReminder(line.reminder, '').catch(() => false)) ? 'remind.isSet' : 'remind.blocked'));
+    const isSet = yes && (await setReminder(line.reminder, '').catch(() => false));
+    if (yes) toast(t(isSet ? 'remind.isSet' : 'remind.blocked'));
+    if (isSet || !yes) revise(line.id, { reminder: { ...line.reminder, answered: yes ? 'yes' : 'no' } });
   }
 
   async function route(said: Said) {

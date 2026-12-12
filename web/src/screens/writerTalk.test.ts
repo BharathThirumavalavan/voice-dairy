@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DiaryApiError, type Proposal, type WriterReply, askWriter, confirmProposal, dropProposal, listMemories } from '../lib/diaryApi';
 import { transcribeRecording } from '../lib/longAudio';
+import { setReminder } from '../lib/reminders';
 import { applyWriterReply, attachVoice, flushChanges } from '../lib/sync';
 import { speak } from '../lib/tts';
 import type { Memory } from '../lib/types';
@@ -8,6 +9,7 @@ import { type Told, createWriterTalk } from './writerTalk';
 
 vi.mock('../lib/sync', () => ({ flushChanges: vi.fn(), applyWriterReply: vi.fn(), attachVoice: vi.fn() }));
 vi.mock('../lib/tts', () => ({ speak: vi.fn(async () => {}), stopSpeaking: vi.fn() }));
+vi.mock('../lib/reminders', () => ({ localNow: () => '2026-12-13T10:00 Sunday', setReminder: vi.fn() }));
 vi.mock('../lib/longAudio', () => ({ transcribeRecording: vi.fn() }));
 vi.mock('../lib/diaryApi', async (real) => ({
   ...(await real<typeof import('../lib/diaryApi')>()),
@@ -228,5 +230,18 @@ describe('a proposed removal', () => {
     await talk.confirm();
     expect(confirmProposal).not.toHaveBeenCalled();
     expect(newest(talk).removal?.state).toBe('unreached');
+  });
+});
+
+describe('a reminder', () => {
+  it('counts as answered yes only once the phone has set it', async () => {
+    const talk = open();
+    vi.mocked(askWriter).mockResolvedValue(reply({ reminder: { what: 'Call Amma', when: '2026-12-14T18:00' } }));
+    await talk.hear('remind me to call Amma', undefined, null);
+    vi.mocked(setReminder).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    await talk.answerReminder(true);
+    expect(newest(talk).reminder?.answered).toBeUndefined();
+    await talk.answerReminder(true);
+    expect(newest(talk).reminder?.answered).toBe('yes');
   });
 });
