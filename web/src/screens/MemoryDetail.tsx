@@ -1,14 +1,14 @@
-import { Suspense, lazy, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
-import { ChevronLeft, Download, FileText, Archive, EyeOff, Heart, Loader2, MapPin, MoreHorizontal, Pencil, Plus, RotateCcw, Share2, Trash2, UserRound, WifiOff } from 'lucide-react';
+import { BookOpen, ChevronLeft, Download, FileText, Archive, EyeOff, Heart, Loader2, MapPin, MoreHorizontal, Pencil, Plus, RotateCcw, Share2, Trash2, UserRound, WifiOff } from 'lucide-react';
 import { type Key, useT } from '../i18n';
 import { AudioPlayer } from '../components/AudioPlayer';
 import { Button, Card, Chip, ConfirmSheet, EmotionChip, IconButton, Label, Sheet, fmtDuration, toast } from '../components/ui';
 import { stickyFooter, stickyHeader } from '../components/Layout';
 import { getAudio } from '../lib/audioDb';
-import { EMOTIONS, textOf } from '../lib/memoryAI';
+import { EMOTIONS, summarize, textOf } from '../lib/memoryAI';
 import { navigate } from '../lib/router';
 import { deleteMemory, deleteRecording, updateMemory, useAppState } from '../lib/store';
 import type { Memory, TranscribeResult } from '../lib/types';
@@ -17,11 +17,12 @@ import { TranscribeError, fixScript } from '../lib/transcribe';
 import { transcribeRecording } from '../lib/longAudio';
 import { hasPin, useUnlocked } from '../lib/pin';
 import { PinSheet } from '../components/PinSheet';
-import { ReadAloud } from '../components/ReadAloud';
 import { Photos } from '../components/Photos';
 import { SupportCard } from '../components/SupportCard';
+import { DiaryPage } from '../components/DiaryPage';
 import { inCrisis } from '../lib/safety';
 import { toB64 } from '../lib/backup';
+import { placeName } from '../lib/place';
 import { memoryToMessage, memoryToText } from '../lib/shareText';
 
 const LocationPicker = lazy(() => import('../components/LocationPicker')); // Leaflet loads only when opened
@@ -46,9 +47,17 @@ async function shareFile(name: string, blob: Blob) {
 }
 
 export function MemoryDetail({ id }: { id: string }) {
-  const { t, locale } = useT();
-  const { memories } = useAppState();
+  const { t, locale, lang } = useT();
+  const { memories, settings } = useAppState();
   const m = memories.find((x) => x.id === id);
+  const loc = m?.location;
+  // City and state for the recorded spot: looked up once per memory (and again if the app language changes), then saved.
+  useEffect(() => {
+    if (!m || !loc || (loc.area && loc.areaLang === lang)) return;
+    let live = true;
+    placeName(loc.lat, loc.lon, lang).then((area) => { if (live && area) updateMemory(m.id, { location: { ...loc, area, areaLang: lang } }); });
+    return () => { live = false; };
+  }, [m?.id, loc?.lat, loc?.lon, loc?.area, loc?.areaLang, lang]); // eslint-disable-line react-hooks/exhaustive-deps
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
@@ -87,6 +96,18 @@ export function MemoryDetail({ id }: { id: string }) {
   }
 
   const text = textOf(m);
+  const diary = settings.diaryStyle && !editing; // editing always uses the plain form
+  const when = new Date(m.memoryDate).toLocaleString(locale, { dateStyle: 'full', timeStyle: 'short' });
+  const short = summarize(text);
+  const summary = short && (
+    <section className="flex flex-col gap-1.5">
+      <Label>{t('review.summary')}</Label>
+      <p className="m-0 text-base leading-relaxed text-body">{short}</p>
+    </section>
+  );
+  const original = m.editedTranscript && !editing && (
+    <details className="text-[0.9375rem] text-muted"><summary className="cursor-pointer">{t('detail.original')}</summary><p className="m-0 mt-1">{m.originalTranscript}</p></details>
+  );
   const startEdit = () => { setTitle(m.ai.title); setBody(text); setEmotions(m.ai.emotions); setEditing(true); };
   const saveEdit = () => {
     updateMemory(m.id, {
@@ -160,7 +181,7 @@ export function MemoryDetail({ id }: { id: string }) {
           <input value={title} onChange={(e) => setTitle(e.target.value)} aria-label={t('reflect.titleLabel')}
             className="rounded-xl border-[1.5px] border-line-strong bg-surface px-3 py-2 text-[1.75rem] font-bold text-ink outline-none focus:border-primary" />
         ) : <h1 className="m-0 text-[1.75rem] leading-tight font-bold">{m.ai.title}</h1>}
-        <span className="text-base text-muted">{new Date(m.memoryDate).toLocaleString(locale, { dateStyle: 'full', timeStyle: 'short' })}</span>
+        {!diary && <span className="text-base text-muted">{when}</span>}
         {editing && (
           <div className="-mx-1 mt-1 flex gap-2 overflow-x-auto px-1 pb-1">
             {EMOTIONS.map((e) => (
@@ -179,7 +200,7 @@ export function MemoryDetail({ id }: { id: string }) {
           {m.location && (
             <a href={`https://www.openstreetmap.org/?mlat=${m.location.lat}&mlon=${m.location.lon}#map=16/${m.location.lat}/${m.location.lon}`}
               target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center no-underline">
-              <Chip tone="sand"><MapPin size={14} aria-hidden />{t('detail.location')}</Chip>
+              <Chip tone="sand"><MapPin size={14} aria-hidden />{m.location.area ?? t('detail.location')}</Chip>
             </a>
           )}
           {editing && (
@@ -200,25 +221,26 @@ export function MemoryDetail({ id }: { id: string }) {
         )}
       </Card>
 
+      {diary ? (
+        <>
+          <DiaryPage date={when} corner={m.ai.place} className="min-h-[75dvh]"><p className="m-0 whitespace-pre-line">{text}</p></DiaryPage>
+          {original}
+          {!m.status && <Button onClick={() => navigate(`/book/${m.id}`)}><BookOpen size={18} aria-hidden />{t('book.open')}</Button>}
+          {summary && <Card className="p-4">{summary}</Card>}
+        </>
+      ) : (
       <Card className="flex flex-col gap-3 p-4">
       <section className="flex flex-col gap-1.5">
-        <div className="flex items-center justify-between gap-2">
-          <Label>{m.editedTranscript && !editing ? t('detail.edited') : t('review.whatYouSaid')}</Label>
-          {!editing && <ReadAloud text={text} />}
-        </div>
+        <Label>{m.editedTranscript && !editing ? t('detail.edited') : t('review.whatYouSaid')}</Label>
         {editing ? (
           <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={5} aria-label={t('review.whatYouSaid')}
             className="w-full rounded-2xl border-[1.5px] border-line-strong bg-surface p-3.5 text-lg text-ink outline-none focus:border-primary" />
         ) : <p className="m-0 text-lg leading-relaxed">{text}</p>}
-        {m.editedTranscript && !editing && (
-          <details className="text-[0.9375rem] text-muted"><summary className="cursor-pointer">{t('detail.original')}</summary><p className="m-0 mt-1">{m.originalTranscript}</p></details>
-        )}
+        {original}
       </section>
-        <section className="flex flex-col gap-1.5 border-t border-line pt-3">
-          <Label>{t('review.summary')}</Label>
-          <p className="m-0 text-base leading-relaxed text-body">{m.ai.summary}</p>
-        </section>
+        {summary && <div className="border-t border-line pt-3">{summary}</div>}
       </Card>
+      )}
 
       {inCrisis(text) && <SupportCard />}
 

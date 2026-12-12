@@ -10,3 +10,4 @@ brag-output/
 
 # Xcode per-user state for the local Swift plugins
 web/plugins/*/.swiftpm/
+.ai/

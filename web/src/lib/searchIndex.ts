@@ -21,9 +21,9 @@ const needsTags = (m: Memory) => !m.ai.tags && m.status !== 'hidden' && !inCrisi
 const needsPlace = (m: Memory) => !!m.location && m.placeNames?.at !== placeKey(m);
 
 async function addPlace(m: Memory): Promise<boolean> {
-  const res = await fetch(apiUrl('/api/place'), {
+  const res = await fetch(apiUrl('/api/place-names'), {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(m.location), signal: AbortSignal.timeout(8000),
+    body: JSON.stringify({ lat: m.location!.lat, lon: m.location!.lon }), signal: AbortSignal.timeout(8000),
   });
   if (res.status === 503 || res.status === 404) { placesOff = true; return true; } // no place data on this server
   if (!res.ok) return false;

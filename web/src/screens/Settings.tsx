@@ -33,6 +33,10 @@ export function Settings() {
   const { t } = useT();
   const { settings, memories } = useAppState();
   const [status, setStatus] = useState<Awaited<ReturnType<typeof engineStatus>> | null>(null);
+  // The saved choice when the server still offers it; else what the server uses by default.
+  const chosenEngine = settings.speechEngine && status?.engines.includes(settings.speechEngine) ? settings.speechEngine
+    : status?.engine === 'local' ? 'whisper' : 'sarvam';
+  const online = status?.engine === 'google' ? 'google' : 'sarvam'; // the service that answers first when there is no Sarvam key
   const [storage, setStorage] = useState<string | null>(null);
   const [voice, setVoice] = useState<VoiceStatus | null>(null);
   const [model, setModel] = useState<ModelState | null>(null); // null: this build has no on-device speech (browsers)
@@ -104,6 +108,7 @@ export function Settings() {
             options={[{ v: 'light', label: t('set.light') }, { v: 'dark', label: t('set.dark') }]} />
         </div>
         <ToggleRow label={t('set.handsFree')} note={t('set.handsFreeNote')} checked={settings.handsFree} onChange={(on) => updateSettings({ handsFree: on })} />
+        <ToggleRow label={t('set.diaryStyle')} note={t('set.diaryStyleNote')} checked={settings.diaryStyle} onChange={(on) => updateSettings({ diaryStyle: on })} />
       </Card>
 
       <Card className="flex flex-col gap-2 p-4">
@@ -113,7 +118,17 @@ export function Settings() {
 
       <Card className="flex flex-col gap-1.5 p-4">
         <Label>{t('set.engine')}</Label>
-        <span className="text-base font-semibold">{status ? t(`set.engine.${status.engine === 'offline' && model === 'ready' && !navigator.onLine ? 'device' : status.engine}` as Key) : '…'}</span>
+        {status && status.engines.length > 1 && (
+          <label className="flex flex-col gap-1.5">
+            <span className="text-[0.9375rem] text-muted">{t('set.engine.pick')}</span>
+            <select value={chosenEngine} onChange={(e) => updateSettings({ speechEngine: e.target.value as 'sarvam' | 'whisper' })}
+              className="min-h-13 rounded-[14px] border-[1.5px] border-line-strong bg-surface px-3 text-lg text-ink">
+              {status.engines.map((e) => <option key={e} value={e}>{t(`set.engine.opt.${e === 'whisper' ? e : online}` as Key)}</option>)}
+            </select>
+            <span className="text-[0.9375rem] text-muted">{t(`set.engine.note.${chosenEngine === 'whisper' ? 'whisper' : online}` as Key)}</span>
+          </label>
+        )}
+        <span className="text-base font-semibold">{status ? t(`set.engine.${status.engine === 'offline' && model === 'ready' && !navigator.onLine ? 'device' : chosenEngine === 'whisper' && status.engine !== 'offline' ? 'local' : status.engine}` as Key) : '…'}</span>
         <span className="text-[0.9375rem] text-muted">{t('set.wisprNote')}</span>
         <span className="mt-2"><Label>{t('set.voice')}</Label></span>
         <span className="text-base font-semibold">{voice ? t(`set.voice.${voice}` as Key) : '…'}</span>

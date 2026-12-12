@@ -14,7 +14,7 @@ const phoneLang = typeof navigator === 'undefined' ? 'en' : navigator.language.s
 const DEFAULT_SETTINGS: Settings = {
   onboarded: false,
   speechLang: LANGUAGES.some((l) => l.code === phoneLang) ? phoneLang : 'en',
-  appLang: UI_LANGS.includes(phoneLang) ? phoneLang : 'en', textSize: 'md', theme: 'light', handsFree: false,
+  appLang: UI_LANGS.includes(phoneLang) ? phoneLang : 'en', textSize: 'md', theme: 'light', handsFree: false, diaryStyle: false,
   userName: '', asked: 0, helpfulYes: 0, helpfulNo: 0,
 };
 
@@ -76,7 +76,7 @@ export function parseBackup(data: unknown): Memory[] {
     return [{
       id: m.id.slice(0, 100), createdAt: m.createdAt!, memoryDate: m.memoryDate!, language: str(m.language, 10) || 'en',
       originalTranscript: str(m.originalTranscript), editedTranscript: str(m.editedTranscript) || undefined, transcriptStatus: 'confirmed',
-      engine: (['wispr', 'local', 'device', 'browser', 'typed'] as const).find((e) => e === m.engine) ?? 'typed',
+      engine: (['sarvam', 'google', 'local', 'device', 'browser', 'typed'] as const).find((e) => e === m.engine) ?? 'typed',
       followUps: (Array.isArray(m.followUps) ? m.followUps : []).flatMap((f) =>
         f && typeof f.question === 'string' && typeof f.answer === 'string'
           ? [{ question: str(f.question, 1000), answer: str(f.answer), audioId: typeof f.audioId === 'string' ? f.audioId : undefined }] : []),
@@ -90,7 +90,7 @@ export function parseBackup(data: unknown): Memory[] {
       audioId: typeof m.audioId === 'string' ? m.audioId : undefined,
       durationSec: typeof m.durationSec === 'number' ? m.durationSec : undefined,
       location: typeof m.location?.lat === 'number' && typeof m.location.lon === 'number'
-        && Math.abs(m.location.lat) <= 90 && Math.abs(m.location.lon) <= 180 ? { lat: m.location.lat, lon: m.location.lon } : undefined,
+        && Math.abs(m.location.lat) <= 90 && Math.abs(m.location.lon) <= 180 ? { lat: m.location.lat, lon: m.location.lon, area: str(m.location.area, 120) || undefined, areaLang: str(m.location.areaLang, 5) || undefined } : undefined,
       photos: strs(m.photos).filter((p) => p.startsWith('photo-') && p.length < 100).slice(0, 10),
       favourite: m.favourite === true,
       status: m.status === 'archived' || m.status === 'hidden' ? m.status : undefined,

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Memory } from './types';
 
-// The real store, on a fresh in-memory localStorage per test; Gemini (understand) and /api/place are faked.
+// The real store, on a fresh in-memory localStorage per test; Gemini (understand) and /api/place-names are faked.
 const understand = vi.fn();
 vi.mock('./analyze', () => ({ understand: (...a: unknown[]) => understand(...a) }));
 

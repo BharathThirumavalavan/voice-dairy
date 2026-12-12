@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { analyze, answer, parseRange } from './memoryAI';
+import { describe, expect, it, test } from 'vitest';
+import { analyze, answer, parseRange, summarize } from './memoryAI';
 import type { Memory } from './types';
 
 const NOW = new Date(2026, 10, 29, 20, 0); // Sun 29 Nov 2026
@@ -107,4 +107,10 @@ describe('people with honorifics', () => {
   it('finds a name at a sentence start when followed by sir', () => {
     expect(analyze('Great day. Karthik sir also said well done.').people).toContain('Karthik');
   });
+});
+
+test('summary is left out when it would repeat most of a short memory', () => {
+  expect(summarize('இன்று கோவில் போனேன். ரொம்ப பிடித்தது. நன்றி.')).toBe('');
+  const long = 'Went to the temple. Met my sister. Then we had lunch at her house and talked about the old days for hours.';
+  expect(summarize(long)).toBe('Went to the temple. Met my sister.');
 });

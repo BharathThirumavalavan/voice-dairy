@@ -1,4 +1,5 @@
-export type Engine = 'wispr' | 'local' | 'device' | 'browser' | 'typed';
+export type SpeechEngine = 'sarvam' | 'google' | 'local';
+export type Engine = SpeechEngine | 'device' | 'browser' | 'typed';
 
 export type FollowUp = { question: string; answer: string; audioId?: string };
 
@@ -26,7 +27,8 @@ export type Memory = {
   ai: AIResult;
   audioId?: string;
   durationSec?: number;
-  location?: { lat: number; lon: number }; // where it was recorded, if the user allowed location
+  // where it was recorded, if the user allowed location; area = "City, State" looked up once, in the app's language areaLang
+  location?: { lat: number; lon: number; area?: string; areaLang?: string };
   placeNames?: { at: string; names: string[] }; // town and city at `location` ("lat,lon"), for search only (searchIndex.ts)
   photos?: string[]; // blob ids in audioDb (see lib/photos.ts)
   favourite: boolean;
@@ -41,11 +43,13 @@ export type Settings = {
   textSize: 'md' | 'lg' | 'xl';
   theme: 'light' | 'dark';
   handsFree: boolean;
+  diaryStyle: boolean; // ruled-paper look for live text and saved memories
   userName: string;
   asked: number;
   helpfulYes: number;
   helpfulNo: number;
   pinHash?: string; // "salt:sha256" of the 4-digit PIN for hidden memories and the app lock
+  speechEngine?: 'sarvam' | 'whisper'; // speech-to-text, chosen in Settings; unset = the server's default
   voice?: 'dhvani' | 'device'; // who reads aloud: DhVaani (the phone's voice if it can't be reached), or the phone's voice
   appLock?: boolean; // ask for Face ID / fingerprint or the PIN to open the app
   dailyReminder?: string; // "HH:MM": a phone notification every day to tell the diary about the day
@@ -56,7 +60,7 @@ export type Draft = { audioId: string; durationSec: number; createdAt: string };
 export type TranscribeResult = {
   text: string;
   detectedLanguage: string | null;
-  engine: 'wispr' | 'local' | 'device'; // device: whisper.cpp on the phone, when the server can't be reached
+  engine: SpeechEngine | 'device'; // device: whisper.cpp on the phone, when the server can't be reached
   words: { w: string; p: number }[];
   silent: boolean;
   languageProb?: number;
