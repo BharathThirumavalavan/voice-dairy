@@ -112,6 +112,7 @@ def main():
     ap.add_argument("--cases", default=str(HERE / "cases.json"))
     ap.add_argument("--synth", action="store_true", help="(re)make clips with macOS voices")
     ap.add_argument("--repeat", type=int, default=1, help="analyze calls per clip")
+    ap.add_argument("--engine", choices=["sarvam", "whisper"], help="speech engine, as Settings picks it (default: the server's)")
     a = ap.parse_args()
     cases = json.loads(Path(a.cases).read_text())
     selftest()
@@ -140,7 +141,7 @@ def main():
         # text as context, then one /api/fix-script for the whole memory. Fixed 5 s cuts (the app cuts at a pause) are harsher.
         parts, s, err, ctx = [], 0.0, None, None
         for chunk in wav_chunks(wav.read_bytes(), 5):
-            body = {"audio": base64.b64encode(chunk).decode(), "prefer": c["lang"], "context": ctx}
+            body = {"audio": base64.b64encode(chunk).decode(), "prefer": c["lang"], "context": ctx, "engine": a.engine}
             r, t, e = post(a.base, "/api/transcribe", body)
             s += t; err = err or e
             if r and not r.get("silent"):
@@ -152,7 +153,8 @@ def main():
         merged = {"text": " ".join(p["text"].strip() for p in parts), "words": [w for p in parts for w in p.get("words", [])],
                   "detectedLanguage": max(chars, key=chars.get) if chars else None}
         res = merged
-        if merged["text"] and merged["detectedLanguage"] not in (None, "en"):
+        sarvam_only = parts and all(p.get("engine") == "sarvam" and not p.get("fallbackReason") for p in parts)
+        if merged["text"] and merged["detectedLanguage"] not in (None, "en") and not sarvam_only:  # the app skips it for Sarvam too
             fixed, t, _ = post(a.base, "/api/fix-script", {"text": merged["text"], "language": merged["detectedLanguage"], "words": merged["words"]})
             s += t
             res = {**merged, **(fixed or {})}
@@ -180,7 +182,7 @@ def main():
     langs = sorted({c["lang"] for c in clips})
     synthetic = any(not c.get("file") for c in cases["clips"])
     lines = [f"# Voice Diary eval — {time.strftime('%Y-%m-%d %H:%M')}", "",
-             f"Engine: {health.get('engine')} speech, {health.get('understanding')} understanding · {len(clips)} clips"
+             f"Engine: {a.engine or health.get('engine')} speech, {health.get('understanding')} understanding · {len(clips)} clips"
              + (" (synthetic macOS voices: accuracy is optimistic; add real recordings)" if synthetic else ""), "",
              "## Transcription", "", "| Language | Clips | Word error rate | Character error rate | Language detected right | Failed |", "| --- | --- | --- | --- | --- | --- |"]
     for l in langs:
