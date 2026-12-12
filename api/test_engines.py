@@ -480,3 +480,34 @@ def test_mobile_app_origins_get_cors_and_others_do_not():
         assert r.headers.get("access-control-allow-origin") == origin
     r = client.options("/api/health", headers={"Origin": "https://evil.example", "Access-Control-Request-Method": "POST"})
     assert "access-control-allow-origin" not in r.headers
+
+def talk(monkeypatch, gemini, said="Take out the bit about my son", memory="We had lunch. I shouted at my son.", lang="en"):
+    monkeypatch.setattr(engines, "gemini_json", lambda system, user, schema, **k: gemini(user) if callable(gemini) else gemini)
+    return engines.converse_gemini(memory, [{"who": "person", "said": said}], [], lang, "2026-12-12T18:30 Saturday")
+
+
+def test_conversation_removes_only_words_the_memory_has(monkeypatch):
+    reply = {"needs_support": False, "action": "remove_part", "remove": "I shouted at my son.", "reply": "I've taken that out."}
+    assert talk(monkeypatch, reply) == {"reply": "I've taken that out.", "action": "remove_part", "remove": "I shouted at my son.", "needsSupport": False}
+    with pytest.raises(ValueError):
+        talk(monkeypatch, {**reply, "remove": "I yelled at my boy."})
+
+
+@pytest.mark.parametrize("flag", [True, None])
+def test_conversation_never_saves_or_discards_when_safety_is_in_doubt(monkeypatch, flag):
+    r = talk(monkeypatch, {"needs_support": flag, "action": "discard", "reply": "You matter."})
+    assert r["action"] == "continue" and r["needsSupport"] is True
+
+
+def test_conversation_may_follow_the_speaker_into_another_language(monkeypatch):
+    hindi = {"needs_support": False, "action": "continue", "reply": "अच्छा, लिख लिया।"}
+    assert talk(monkeypatch, hindi, said="आज मंदिर गया था", lang="ta")["reply"] == "अच्छा, लिख लिया।"
+    with pytest.raises(ValueError):
+        talk(monkeypatch, hindi, said="kovil ponen", lang="ta")
+
+
+def test_conversation_hides_private_numbers_from_gemini(monkeypatch):
+    seen = []
+    ok = {"needs_support": False, "action": "continue", "reply": "Got it."}
+    talk(monkeypatch, lambda user: seen.append(user) or ok, said="call 98765 43210", memory="call 98765 43210")
+    assert "98765" not in seen[0]
