@@ -51,6 +51,15 @@ TABLES = (
         stored_name CHAR(32) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
         remove_after TIMESTAMP NOT NULL
     )""",
+    """CREATE TABLE IF NOT EXISTS writer_proposals (
+        id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+        diary_id BIGINT UNSIGNED NOT NULL,
+        memory_id VARCHAR(100) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+        version BIGINT UNSIGNED NOT NULL,
+        removal JSON NOT NULL,
+        expires_at DATETIME NOT NULL,
+        FOREIGN KEY (diary_id) REFERENCES diaries (id) ON DELETE CASCADE
+    )""",
 )
 
 _tables_ready = threading.Event()
