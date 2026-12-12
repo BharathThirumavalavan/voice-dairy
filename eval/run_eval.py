@@ -22,7 +22,7 @@ LATIN_WORD = re.compile(r"[A-Za-z]{2,}")
 
 
 def post(base, path, body, timeout=90):
-    req = urllib.request.Request(base + path, json.dumps(body).encode(), {"Content-Type": "application/json"})
+    req = urllib.request.Request(base + path, json.dumps(body).encode(), {"Content-Type": "application/json", "X-Diary-Mode": "standard"})
     t = time.monotonic()
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -117,7 +117,7 @@ def main():
     cases = json.loads(Path(a.cases).read_text())
     selftest()
     try:
-        with urllib.request.urlopen(a.base + "/api/health", timeout=5) as r:
+        with urllib.request.urlopen(urllib.request.Request(a.base + "/api/health", headers={"X-Diary-Mode": "standard"}), timeout=5) as r:
             health = json.load(r)
     except Exception as e:
         sys.exit(f"App not reachable at {a.base} ({e}). Start it with: docker compose up -d")
