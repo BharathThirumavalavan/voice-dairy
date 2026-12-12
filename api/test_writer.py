@@ -291,6 +291,15 @@ def test_new_details_come_only_from_the_words_that_are_left(ask, store, client, 
     assert ai["title"] == "Kavitha's wedding" and ai["people"] == ["Kavitha"]
 
 
+def test_a_name_goes_with_its_words_when_new_details_fail(gemini):
+    memory = {"originalTranscript": "I renewed my deposit. My son shouted at me.", "followUps": [],
+              "ai": {"mode": "gemini", "title": "Hurt by my son", "summary": "", "emotions": [], "category": "family",
+                     "people": ["my son"], "place": "my son's house"}}
+    writer.take_out_words(memory, [(22, 43)], [], "en")
+    assert "son" not in json.dumps(memory)
+    assert "my deposit" in memory["originalTranscript"]
+
+
 def test_a_removal_is_refused_when_the_memory_changed(ask, store, client):
     keep(store, WEDDING)
     for plan in (step("remove_memory", memory="m1"), step("remove_words", memory="m1", words=["Kavitha wore a red saree."]), step("remove_recording", memory="m1")):
