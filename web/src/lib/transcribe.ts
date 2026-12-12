@@ -55,16 +55,18 @@ export async function transcribeBlob(blob: Blob, languages: string[], prefer?: s
 
 const INDIC = /[\u0900-\u0DFF]/;
 
-/** English words Whisper or Google wrote in an Indian script (மீட்டிங்) -> English letters. One Gemini call per memory, not per clip.
+/** One Gemini call per memory, not per clip: Whisper's text combined with the browser's live text (`live`) when there is
+ *  some, else English words Whisper or Google wrote in an Indian script (மீட்டிங்) -> English letters.
  *  Unchanged when there is nothing to fix (Sarvam already writes English in English letters) or on any failure. */
-export async function fixScript<T extends Pick<TranscribeResult, 'text' | 'words' | 'detectedLanguage' | 'engine' | 'fallbackReason'>>(r: T): Promise<T> {
+export async function fixScript<T extends Pick<TranscribeResult, 'text' | 'words' | 'detectedLanguage' | 'engine' | 'fallbackReason'>>(r: T, live = ''): Promise<T> {
   const sarvamOnly = r.engine === 'sarvam' && !r.fallbackReason;
-  if (sarvamOnly || !r.detectedLanguage || r.detectedLanguage === 'en' || !INDIC.test(r.text)) return r;
+  const scriptFix = !!r.detectedLanguage && r.detectedLanguage !== 'en' && INDIC.test(r.text);
+  if (sarvamOnly || !r.text.trim() || !(live.trim() || scriptFix)) return r;
   try {
     const res = await fetch(apiUrl('/api/fix-script'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: r.text, language: r.detectedLanguage, words: r.words }),
+      body: JSON.stringify({ text: r.text, language: r.detectedLanguage, words: r.words, live: live.trim() || undefined }),
       signal: AbortSignal.timeout(8000),
     });
     if (!res.ok) return r;

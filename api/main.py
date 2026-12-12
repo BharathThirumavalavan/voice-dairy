@@ -82,13 +82,19 @@ class FixScriptIn(BaseModel):
     text: str = Field(min_length=1, max_length=20000)
     language: str | None = Field(default=None, pattern=r"^[a-z]{2}$")
     words: list[Word] = Field(default=[], max_length=5000)
+    live: str | None = Field(default=None, max_length=20000)  # the browser's live text for the same recording
 
 
 @app.post("/api/fix-script")
 def fix_script(body: FixScriptIn):
-    """English words Whisper wrote in an Indian script -> English letters, once per memory (not per clip). Never fails: unchanged on any error."""
-    r = engines.english_in_latin({"text": body.text, "detectedLanguage": body.language, "words": [w.model_dump() for w in body.words]})
-    return {"text": r["text"], "words": r["words"]}
+    """Whisper's transcript combined with the browser's live text, else English words Whisper wrote in an Indian script ->
+    English letters. Once per memory (not per clip). Never fails: unchanged on any error."""
+    r = {"text": body.text, "detectedLanguage": body.language, "words": [w.model_dump() for w in body.words]}
+    fused = engines.fuse_live(r, body.live or "")
+    if fused:
+        return {"text": fused["text"], "words": fused["words"], "fused": True}
+    r = engines.english_in_latin(r)
+    return {"text": r["text"], "words": r["words"], "fused": False}
 
 
 class AnalyzeIn(BaseModel):
