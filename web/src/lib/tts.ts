@@ -106,7 +106,8 @@ async function playServer(text: string, mine: number): Promise<number> {
   const c = audio();
   const ctl = (controller = new AbortController());
   // Venue Wi-Fi stalls: no first sentence within 6 s -> give up, and speak() uses the phone's own voice.
-  const stall = setTimeout(() => ctl.abort(), 6000);
+  // In Private the phone may have no voice it can use, and DhVaani takes about 15 s for a first sentence.
+  const stall = setTimeout(() => ctl.abort(), diaryMode() === 'private' ? 60_000 : 6000);
   const res = await fetch(apiUrl('/api/tts/speak'), {
     method: 'POST', headers: { 'Content-Type': 'application/json', ...modeHeader() },
     body: JSON.stringify({ text }), signal: controller.signal,

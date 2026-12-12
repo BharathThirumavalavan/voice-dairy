@@ -10,7 +10,7 @@
   "privacy.private.where": "Your memories, photos and voice are kept only on this phone. If the phone is lost, they are lost too.",
   "privacy.private.who": "No outside company gets your voice or words. Our own server writes down what you say and keeps nothing.",
   "privacy.private.words": "Usually makes more mistakes when Tamil and English are mixed. The Writer is off.",
-  "privacy.lostPhone": "With either choice, if you lose this phone you need a backup file to get your diary back. You can make one in Settings.",
+  "privacy.lostPhone": "With either choice, if you lose this phone you need a backup file to get your diary back. You can make one in Settings. A backup holds your memories and photos, but not your voice.",
   "privacy.map": "The map pictures come from OpenStreetMap, which can see the area you look at.",
   "privacy.note.standard": "Your diary is kept on this phone, with a copy on our server.",
   "privacy.note.private": "Your diary is kept only on this phone.",
