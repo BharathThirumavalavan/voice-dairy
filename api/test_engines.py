@@ -509,7 +509,7 @@ def test_fix_script_once_per_memory(monkeypatch):
     calls = []
     monkeypatch.setattr(engines, "gemini_json", lambda *a, **k: calls.append(k) or {"fixes": [{"from": "மீட்டிங்", "said": "meeting", "to": "meeting"}]})
     r = client.post("/api/fix-script", json={"text": "இன்னைக்கு மீட்டிங் நல்லா", "language": "ta", "words": [{"w": "மீட்டிங்", "p": 0.9}]})
-    assert r.json() == {"text": "இன்னைக்கு meeting நல்லா", "words": [{"w": "meeting", "p": 0.9}]}
+    assert r.json() == {"text": "இன்னைக்கு meeting நல்லா", "words": [{"w": "meeting", "p": 0.9}], "fused": False}
     assert len(calls) == 1 and calls[0]["max_tokens"] == 1024
     # Gemini down: the text comes back unchanged, never an error.
     monkeypatch.setattr(engines, "gemini_json", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("503")))
@@ -650,3 +650,42 @@ def test_conversation_hides_private_numbers_from_gemini(monkeypatch):
     ok = {"needs_support": False, "action": "continue", "reply": "Got it."}
     talk(monkeypatch, lambda user: seen.append(user) or ok, said="call 98765 43210", memory="call 98765 43210")
     assert "98765" not in seen[0]
+
+
+LOOPED = "I don't know why afternoon when I feel low power. I don't know why afternoon when I feel low power."
+LIVE = "I don't know why afternoon la irunthu konjam low ah feel panren"
+
+
+def fused(monkeypatch, gemini_text, live=LIVE, text=LOOPED, lang="ta"):
+    monkeypatch.setenv("GEMINI_API_KEY", "test")
+    seen = []
+    monkeypatch.setattr(engines, "gemini_json", lambda system, user, schema, **k: seen.append(user) or {"text": gemini_text})
+    words = [{"w": w, "p": 0.4} for w in text.split()]
+    r = client.post("/api/fix-script", json={"text": text, "language": lang, "words": words, "live": live}).json()
+    return r, seen
+
+
+def test_live_text_fixes_what_whisper_misheard_and_repeated(monkeypatch):
+    r, seen = fused(monkeypatch, "I don't know why, afternoon la irunthu konjam low ah feel panren.")
+    assert r["fused"] is True and r["text"] == "I don't know why, afternoon la irunthu konjam low ah feel panren."
+    assert [w["w"] for w in r["words"]] == r["text"].split() and all(w["p"] == 1.0 for w in r["words"])
+    assert "A: " + LOOPED in seen[0] and "B: " + LIVE in seen[0]
+
+
+@pytest.mark.parametrize("gemini_text", [
+    "I don't know why, afternoon la irunthu konjam low ah feel panren because of the rain.",  # words neither heard
+    "I don't know why.",  # most of what was said dropped
+])
+def test_a_fusion_that_invents_or_drops_words_is_not_used(monkeypatch, gemini_text):
+    r, _ = fused(monkeypatch, gemini_text)
+    assert r["fused"] is False and r["text"] == LOOPED
+
+
+def test_no_live_text_keeps_the_english_word_fix(monkeypatch):
+    r, seen = fused(monkeypatch, "unused", live="")
+    assert r["fused"] is False and r["text"] == LOOPED and seen == []
+
+
+def test_private_numbers_skip_the_fusion(monkeypatch):
+    r, seen = fused(monkeypatch, "call 98765 43210", live="call 98765 43210", text="call 98765 43210")
+    assert r["fused"] is False and seen == []

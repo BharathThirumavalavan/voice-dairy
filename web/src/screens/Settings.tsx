@@ -33,9 +33,8 @@ export function Settings() {
   const { t } = useT();
   const { settings, memories } = useAppState();
   const [status, setStatus] = useState<Awaited<ReturnType<typeof engineStatus>> | null>(null);
-  // The saved choice when the server still offers it; else what the server uses by default.
-  const chosenEngine = settings.speechEngine && status?.engines.includes(settings.speechEngine) ? settings.speechEngine
-    : status?.engine === 'local' ? 'whisper' : 'sarvam';
+  // The saved choice when the server still offers it (Sarvam without its key falls back to Whisper).
+  const chosenEngine = settings.speechEngine && status?.engines.includes(settings.speechEngine) ? settings.speechEngine : 'whisper';
   const online = status?.engine === 'google' ? 'google' : 'sarvam'; // the service that answers first when there is no Sarvam key
   const [storage, setStorage] = useState<string | null>(null);
   const [voice, setVoice] = useState<VoiceStatus | null>(null);

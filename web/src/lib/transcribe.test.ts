@@ -4,7 +4,7 @@ const { transcribeOffline, offlineAllowed } = vi.hoisted(() => ({ transcribeOffl
 vi.mock('./offlineAsr', () => ({ modelState: async () => 'ready', transcribeOffline, offlineAllowed }));
 vi.mock('./tts', () => ({ markActivity: () => {} }));
 vi.mock('./backup', () => ({ blobToB64: async () => 'AAAA' })); // no FileReader in the test runner
-import { TranscribeError, transcribeBlob } from './transcribe';
+import { TranscribeError, fixScript, transcribeBlob } from './transcribe';
 
 const blob = () => new Blob([new Uint8Array(2000)]);
 const setOnline = (onLine: boolean) => vi.stubGlobal('navigator', { onLine });
@@ -48,4 +48,30 @@ describe('the engine chosen in Settings', () => {
     await transcribeBlob(blob(), ['ta']);
     expect(JSON.parse(fetch.mock.calls[0][1].body).engine).toBe('whisper');
   });
+});
+
+describe('combining with the live text', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+  const whisper = { text: 'I feel low power', words: [], detectedLanguage: 'en', engine: 'local' as const };
+
+  it('sends the live text, even for English, and uses the combined result', async () => {
+    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ text: 'I feel low', words: [], fused: true })));
+    vi.stubGlobal('fetch', fetch);
+    await expect(fixScript(whisper, 'I feel low')).resolves.toMatchObject({ text: 'I feel low' });
+    expect(JSON.parse(fetch.mock.calls[0][1].body).live).toBe('I feel low');
+  });
+
+  it('makes no call for English without live text, or for Sarvam', async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    await fixScript(whisper);
+    await fixScript({ ...whisper, engine: 'sarvam' }, 'I feel low');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+it('a device that never chose an engine transcribes with Whisper', async () => {
+  vi.resetModules();
+  const { getState } = await import('./store');
+  expect(getState().settings.speechEngine).toBe('whisper');
 });
