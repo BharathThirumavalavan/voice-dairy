@@ -38,8 +38,17 @@ class AudioTooLong(AudioError):
     """Over MAX_AUDIO_S: answered with 413, so the app can tell it from an unreadable file."""
 
 
+def speech_choice() -> str:
+    choice = os.getenv("SPEECH_ENGINE", "").strip().lower() or "sarvam"
+    if choice not in ("sarvam", "whisper"):
+        raise ValueError(f"SPEECH_ENGINE must be sarvam or whisper, not {choice!r}")
+    return choice
+
+
 def cloud_engines() -> list[tuple]:
     """The outside speech services that have a key, in the order they are tried. Google is often briefly overloaded, so it gets two turns."""
+    if speech_choice() == "whisper":
+        return []
     google = ("google", transcribe_google, gemini_key())
     services = [("sarvam", transcribe_sarvam, os.getenv("SARVAM_API_KEY", "").strip()), google, google]
     return [service for service in services if service[2]]

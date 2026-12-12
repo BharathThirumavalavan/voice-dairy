@@ -75,6 +75,7 @@ On Android Chrome, use "Add to Home screen" to install it as an app (needs HTTPS
 - **Sarvam** (`saaras:v4`) is the primary engine for transcription and language detection. It writes English words in English letters inside Tamil speech. Set `SARVAM_API_KEY` in `.env` to turn it on.
 - **First fallback:** Google's `gemini-transcribe-1`, when `GEMINI_API_KEY` is set and Sarvam fails or has no key.
 - **Last resort:** `faster-whisper small` runs locally inside the `api` container. It's also the only engine when no key is set, and then no recording leaves the server.
+- **Switching:** `SPEECH_ENGINE=sarvam` (default) or `SPEECH_ENGINE=whisper` in `.env`, then `docker compose up -d api`. With `whisper`, only the built-in model is used. The app's voice isn't affected.
 - Clips with no speech in them are dropped on the server, so silence and room noise are never sent out.
 - The interface always says which engine transcribed a memory.
 - **Tanglish:** Whisper hears Tanglish as English and garbles it, so the server gives it a short Tanglish example to keep romanised Tamil words as spoken ("office la romba nalla day") and reports the language as Tamil.

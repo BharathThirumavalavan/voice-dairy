@@ -33,6 +33,7 @@ GOOGLE_OK = (200, {"status": "completed", "steps": [{"content": [{"type": "text"
 def no_speech_keys(monkeypatch):
     monkeypatch.delenv("SARVAM_API_KEY", raising=False)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("SPEECH_ENGINE", raising=False)
 
 
 @pytest.fixture
@@ -94,6 +95,21 @@ def test_whisper_answers_when_both_services_fail(services):
     replies, _ = services
     replies[engines.SARVAM_URL] = replies[engines.GOOGLE_URL] = (500, {})
     assert heard() == {"text": "vanakkam", "engine": "local", "fallbackReason": "sarvam_unavailable"}
+
+
+def test_speech_engine_setting_switches_between_sarvam_and_whisper(services, monkeypatch):
+    _, calls = services
+    monkeypatch.setenv("SPEECH_ENGINE", "whisper")
+    assert heard() == {"text": "vanakkam", "engine": "local"} and calls == []
+    assert client.get("/api/health").json()["engine"] == "local"
+    monkeypatch.setenv("SPEECH_ENGINE", "sarvam")
+    assert heard()["engine"] == client.get("/api/health").json()["engine"] == "sarvam"
+
+
+def test_misspelt_speech_engine_stops_the_server_from_starting(monkeypatch):
+    monkeypatch.setenv("SPEECH_ENGINE", "wispher")
+    with pytest.raises(ValueError, match="sarvam or whisper"), TestClient(app):
+        pass
 
 
 def test_room_noise_is_silent_and_never_sent_out(services, monkeypatch):

@@ -216,7 +216,7 @@
   "set.engine": "Speech engine",
   "set.engine.sarvam": "Sarvam is connected.",
   "set.engine.google": "Google speech-to-text is connected.",
-  "set.engine.local": "No speech key is set. Using the built-in speech model on this app's server.",
+  "set.engine.local": "Using the built-in speech model on this app's server.",
   "set.engine.offline": "The speech server isn't reachable. You can still type memories.",
   "set.engine.device": "This phone has no internet. Speech is understood on the phone instead.",
   "set.offline": "Offline speech",

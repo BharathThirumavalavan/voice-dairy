@@ -32,6 +32,7 @@ def server_error(_: Request, e: Exception):
 
 @app.on_event("startup")
 def startup():
+    engines.speech_choice()
     threading.Thread(target=engines.warm_up, daemon=True).start()
 
 LANG_RE = re.compile(r"[a-z]{2}")  # used with fullmatch: "$" would accept a trailing newline
