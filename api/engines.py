@@ -175,10 +175,11 @@ def warm_up():
 
 
 # Whisper hears Tanglish as English and, unprompted, garbles it ("Romba Nalla Day", "Sarkoora").
-# One plain sentence of the same words. The comma list it replaced was copied on a 5 s clip cut mid-sentence: "nalla, ponen,
-# romba, koola" with words never said (eval/prompt_ab.py: 2/5 cut clips list-like, now 0; whole-clip error 9% vs 10%).
-# The older sentences ("romba happy-a") replaced speech that matched them; this one has no feeling or event to swap in.
-TANGLISH_PROMPT = "Nethu friends kooda veetla saapten, inniki office ponen, romba nalla irundhuchu, konjam tired aachu."
+# A word list, not a sentence: Whisper treats a prompt sentence as already said and copies it into short or partial audio.
+# eval/prompt_ab.py (6 Tanglish clips x 6 cuts): sentence 54 prompt words never said, 33 extra words; this list 10 and 6,
+# whole-clip error 8.7% vs 10.4%. The list sometimes comes back comma-separated ("nalla, ponen, romba"): punctuation only.
+# shortcut: some copies remain ("naal aachu" -> "nalla"); word confidence can't catch them (said words score as low: 0.03).
+TANGLISH_PROMPT = "Tanglish, Tamil words in English letters: romba, nalla, inniki, nethu, saapten, ponen, irundhuchu, kooda, veetla, aachu."
 TANGLISH_WORDS = {
     "la", "romba", "nalla", "enna", "inniki", "innaiku", "nethu", "naan", "nee", "avan", "aval", "amma", "appa", "veetla", "veetu",
     "irundhuchu", "irukku", "iruku", "irundhom", "pannom", "pannen", "pannitom", "ponom", "vandhom", "saapitom", "sonnaru", "sonnanga",
