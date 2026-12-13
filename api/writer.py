@@ -568,6 +568,11 @@ def gemini_needed():
         raise HTTPException(503, "Gemini key not set")
     try:
         yield
+    except engines.GeminiRefused as e:
+        engines.log.warning("Writer failed: %s", e)
+        if e.status == 429:
+            raise HTTPException(503, "Gemini limit reached")
+        raise HTTPException(502, "Gemini unavailable")
     except Exception as e:
         engines.log.warning("Writer failed: %s", type(e).__name__)
         raise HTTPException(502, "Gemini unavailable")

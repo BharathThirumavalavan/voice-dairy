@@ -682,6 +682,12 @@ GEMINI_BUDGET_S = 9.0  # total wait across all models; then the app uses its on-
 GEMINI_ATTEMPT_S = 5.5
 
 
+class GeminiRefused(RuntimeError):
+    def __init__(self, model: str, status: int):
+        super().__init__(f"{model}: HTTP {status}")
+        self.status = status
+
+
 def gemini_json(system: str, user: str, schema: dict, budget: float | None = None, max_tokens: int = 400,
                 attempt_cap: float = GEMINI_ATTEMPT_S) -> dict:
     """Call Gemini with a JSON schema, trying the next model when one is overloaded or slow, within the time budget.
@@ -710,7 +716,7 @@ def gemini_json(system: str, user: str, schema: dict, budget: float | None = Non
                 r.raise_for_status()
             if r.status_code == 200:
                 return json.loads(r.json()["candidates"][0]["content"]["parts"][0]["text"])
-            last_error = RuntimeError(f"{model}: HTTP {r.status_code}")
+            last_error = GeminiRefused(model, r.status_code)
         except (httpx.TransportError, KeyError, IndexError, ValueError) as e:  # timeout/network, or 200 with no candidates/bad JSON: try the next model
             last_error = e
     raise last_error or RuntimeError("no Gemini model available")
