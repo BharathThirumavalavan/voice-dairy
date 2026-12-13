@@ -694,14 +694,17 @@ GEMINI_REST_S = 60
 gemini_rest_until = 0.0
 
 
-def gemini_json(*args, **kwargs) -> dict:
+def gemini_json(*args, optional: bool = False, **kwargs) -> dict:
+    """optional: a nice-to-have step (script fixes) with a tight budget: skipped while Gemini rests, but its own failure
+    never makes the steps that matter (analyze, answer) fall back."""
     global gemini_rest_until
     if time.monotonic() < gemini_rest_until:
         raise RuntimeError("Gemini resting after a failure")
     try:
         return _gemini_json(*args, **kwargs)
     except Exception:
-        gemini_rest_until = time.monotonic() + GEMINI_REST_S
+        if not optional:
+            gemini_rest_until = time.monotonic() + GEMINI_REST_S
         raise
 
 
@@ -804,9 +807,10 @@ def english_in_latin(result: dict) -> dict:
         return result
     try:
         # Once per memory on the whole transcript, so more words to list than a clip had; still short, the user is waiting to see the text.
-        out = gemini_json(SCRIPT_FIX_SYSTEM.format(lang=name), redact(text), SCRIPT_FIX_SCHEMA, budget=6.0, max_tokens=1024, attempt_cap=4.0)
+        out = gemini_json(SCRIPT_FIX_SYSTEM.format(lang=name), redact(text), SCRIPT_FIX_SCHEMA, budget=6.0, max_tokens=1024, attempt_cap=4.0,
+                          optional=True)
     except Exception as e:
-        log.warning("Gemini English-word fix failed: %s", type(e).__name__)
+        log.warning("Gemini English-word fix failed: %s %s", type(e).__name__, e if isinstance(e, RuntimeError) else "")
         return result
     fixes = {f["from"].strip(PUNCT): f["to"].strip() for f in out.get("fixes", [])
              if native.search(f.get("from", "")) and latin_word.match(f.get("to", "").strip())
@@ -852,9 +856,9 @@ def fuse_live(result: dict, live: str) -> dict | None:
         return None  # shortcut: a memory with numbers or secrets skips the fusion, since Gemini sees them redacted; restore placeholders if that turns out common
     name = SCRIPTS.get(result.get("detectedLanguage"), ("English",))[0]
     try:
-        out = gemini_json(FUSE_SYSTEM.format(lang=name), f"A: {text}\nB: {live}", FUSE_SCHEMA, budget=6.0, max_tokens=1024, attempt_cap=4.0)
+        out = gemini_json(FUSE_SYSTEM.format(lang=name), f"A: {text}\nB: {live}", FUSE_SCHEMA, budget=6.0, max_tokens=1024, attempt_cap=4.0, optional=True)
     except Exception as e:
-        log.warning("Gemini live-text fusion failed: %s", type(e).__name__)
+        log.warning("Gemini live-text fusion failed: %s %s", type(e).__name__, e if isinstance(e, RuntimeError) else "")
         return None
     fused = " ".join(str(out.get("text", "")).split())
     a, b, f = tokens(text), tokens(live), tokens(fused)

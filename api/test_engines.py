@@ -229,6 +229,14 @@ def test_after_a_failure_gemini_rests_instead_of_stalling_every_step(monkeypatch
     assert len(calls) == len(engines.GEMINI_FALLBACKS)
 
 
+def test_a_failed_optional_step_never_makes_analyze_fall_back(monkeypatch):
+    import httpx
+    monkeypatch.setenv("GEMINI_API_KEY", "test")
+    monkeypatch.setattr(engines.http, "post", lambda *a, **kw: (_ for _ in ()).throw(httpx.ReadTimeout("slow")))
+    assert engines.fuse_live({"text": "when I feel low", "detectedLanguage": "en", "words": []}, "irunthu konjam low") is None
+    assert engines.gemini_rest_until == 0.0
+
+
 def test_english_words_written_in_latin_only_where_safe(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "test")
     monkeypatch.setattr(engines, "gemini_json", lambda *a, **k: {"fixes": [
