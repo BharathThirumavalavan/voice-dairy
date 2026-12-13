@@ -53,7 +53,7 @@ In private mode every request below answers 403, except `DELETE /api/diary`.
 
 A memory's versions only go up, but they can skip numbers. A memory that is removed and added again never gets an old number back.
 
-The `WriterAsk`, `WriterReply` and `Proposal` types are in `web/src/lib/diaryApi.ts`, with the same field names on the server.
+The `WriterAsk`, `WriterReply` and `Proposal` types are in `web/src/lib/diaryApi.ts`, with the same field names on the server. From the Writer, 503 also means that Gemini has no key or its limit is used up, and 502 that it failed.
 
 ## Promises that matter most
 

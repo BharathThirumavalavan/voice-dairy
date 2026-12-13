@@ -4,6 +4,7 @@ import re
 from copy import deepcopy
 from datetime import date
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -459,6 +460,17 @@ def test_gemini_down_changes_nothing_and_logs_no_words(store, client, monkeypatc
             monkeypatch.setattr(engines, "gemini_json", broken)
             assert client.post("/api/writer", json=body).status_code == 502
     assert "Arun" not in caplog.text and everything(store) == before
+
+
+@pytest.mark.parametrize("status, answer", [(429, 503), (500, 502)])
+def test_a_refusal_from_google_is_named_in_the_log(store, client, monkeypatch, caplog, status, answer):
+    keep(store, WEDDING)
+    before = everything(store)
+    monkeypatch.setenv("GEMINI_API_KEY", "test")
+    monkeypatch.setattr(engines.http, "post", lambda *a, **k: httpx.Response(status, json={"error": "Arun"}))
+    with caplog.at_level(logging.WARNING):
+        assert client.post("/api/writer", json={"text": "take out Arun", "lang": "en", "now": NOW}).status_code == answer
+    assert f"HTTP {status}" in caplog.text and "Arun" not in caplog.text and everything(store) == before
 
 
 def test_private_mode_is_refused(client, store):

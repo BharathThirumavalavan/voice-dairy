@@ -491,6 +491,7 @@
   "writer.gone": "This memory is no longer in your diary.",
   "writer.notRemoved": "I couldn't do that just now, so nothing was removed. Please try again.",
   "writer.tooLong": "That was too much for me to take in one go. What you said is kept here. Please tell me in smaller parts.",
+  "writer.resting": "The Writer can't work just now. Please try again in a few hours. To keep something new, close this and use “Tap to write”.",
   "writer.tooFast": "I need a short rest. What you said is kept here. Please try again in a minute.",
   "writer.noDiary": "I can't open your diary just now. Everything on this phone is safe, and what you said is kept here.",
   "writer.refused": "I couldn't take that as it is. What you said is kept here. Please try saying it another way.",

@@ -71,7 +71,7 @@ describe('asking the Writer', () => {
     expect(JSON.stringify(vi.mocked(askWriter).mock.calls)).not.toContain('want to die');
   });
 
-  it.each([[0, 'writer.unreached'], [503, 'writer.unreached'], [429, 'writer.tooFast'], [413, 'writer.tooLong'], [401, 'writer.noDiary'], [409, 'writer.meanwhile'], [422, 'writer.refused']])(
+  it.each([[0, 'writer.unreached'], [502, 'writer.unreached'], [503, 'writer.resting'], [429, 'writer.tooFast'], [413, 'writer.tooLong'], [401, 'writer.noDiary'], [409, 'writer.meanwhile'], [422, 'writer.refused']])(
     'keeps the words when the answer is %s, and sends them again on request', async (status, why) => {
       vi.mocked(askWriter).mockRejectedValueOnce(status ? new DiaryApiError(status, null) : new TypeError('offline')).mockResolvedValueOnce(reply());
       const talk = open();

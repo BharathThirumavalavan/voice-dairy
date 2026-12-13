@@ -17,7 +17,7 @@ export type Told = {
   id: number; who: 'writer'; text: string; note?: Key; memoryIds: string[]; support?: boolean;
   photosFor?: string; leftOut?: string[]; removal?: Removal; reminder?: Reminder & { answered?: 'yes' | 'no' };
 };
-const REASONS: Record<number, Key> = { 401: 'writer.noDiary', 409: 'writer.meanwhile', 413: 'writer.tooLong', 422: 'writer.refused', 429: 'writer.tooFast' };
+const REASONS: Record<number, Key> = { 401: 'writer.noDiary', 409: 'writer.meanwhile', 413: 'writer.tooLong', 422: 'writer.refused', 429: 'writer.tooFast', 503: 'writer.resting' };
 const reasonFor = (e: unknown): Key => (e instanceof DiaryApiError && REASONS[e.status]) || 'writer.unreached';
 
 type Unsent = { said: Said; why: Key };
