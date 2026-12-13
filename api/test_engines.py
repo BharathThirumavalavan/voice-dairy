@@ -237,6 +237,18 @@ def test_a_failed_optional_step_never_makes_analyze_fall_back(monkeypatch):
     assert engines.gemini_rest_until == 0.0
 
 
+def test_a_follow_up_question_gets_the_conversation_so_far(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "test")
+    seen = {}
+    monkeypatch.setattr(engines, "gemini_json", lambda system, user, *a, **k: seen.update(user=user) or {"answer": "Your mother.", "memoryIds": ["m1"]})
+    r = client.post("/api/answer", json={"question": "Who was with me?", "today": "Sun Dec 13 2026",
+                                         "earlier": [{"question": "When did I go to the temple?", "answer": "Yesterday, with your mother."}],
+                                         "memories": [{"id": "m1", "date": "Sat Dec 12 2026", "title": "Temple", "text": "Temple with Amma"}]})
+    assert r.status_code == 200 and r.json()["memoryIds"] == ["m1"]
+    assert "earlier: Q: When did I go to the temple? A: Yesterday, with your mother." in seen["user"]
+    assert seen["user"].index("earlier:") < seen["user"].index("question: Who was with me?")
+
+
 def test_english_words_written_in_latin_only_where_safe(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "test")
     monkeypatch.setattr(engines, "gemini_json", lambda *a, **k: {"fixes": [

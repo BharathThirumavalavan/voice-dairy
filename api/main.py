@@ -132,8 +132,14 @@ class MemoryBrief(BaseModel):
     tags: list[str] = Field(default=[], max_length=16)  # hidden search words from analyze, in several languages
 
 
+class EarlierTurn(BaseModel):
+    question: str = Field(max_length=500)
+    answer: str = Field(max_length=800)
+
+
 class AnswerIn(BaseModel):
     question: str = Field(min_length=1, max_length=500)
+    earlier: list[EarlierTurn] = Field(default=[], max_length=3)  # the conversation so far, for follow-ups ("who was with me?")
     memories: list[MemoryBrief] = Field(max_length=120)
     replyLang: str = Field(default="en", pattern=r"^[a-z]{2}$")  # the user's spoken language
     today: str = Field(max_length=40)
@@ -156,7 +162,8 @@ def place(body: PlaceIn):
 
 @app.post("/api/answer")
 def answer(body: AnswerIn):
-    return call_gemini("answer", engines.answer_gemini, body.question, [m.model_dump() for m in body.memories], body.replyLang, body.today)
+    return call_gemini("answer", engines.answer_gemini, body.question, [m.model_dump() for m in body.memories], body.replyLang, body.today,
+                       [e.model_dump() for e in body.earlier])
 
 
 class PlaceNamesIn(BaseModel):

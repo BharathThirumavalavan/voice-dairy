@@ -28,18 +28,29 @@ export function Ask() {
   const memories = all.filter((m) => m.status !== 'hidden'); // hidden memories never reach Ask or the AI
   const voice = useListen();
   const [turns, setTurns] = useState<Turn[]>([]);
+  const turnsRef = useRef(turns);
+  turnsRef.current = turns;
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => () => stopSpeaking(), []);
+  const mounted = useRef(true);
+  useEffect(() => () => { mounted.current = false; stopSpeaking(); }, []);
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); }, [turns]);
   useEffect(() => { if (voice.error) toast(t('p.denied')); }, [voice.error, t]);
   // A question handed over from another screen (#/ask?q=...) is asked once, then cleared from the address.
   const handed = useRoute().query.get('q');
   useEffect(() => { if (handed) { navigate('/ask'); ask(handed); } }, [handed]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function ask(question: string) {
+  /** Hands-free: the answer is read aloud, and a question asked by voice is followed by listening for the next one, so it
+   *  goes on like a conversation until the person stops talking. */
+  async function reply(text: string, spoken: boolean) {
+    if (!getState().settings.handsFree) return;
+    await speak(text);
+    if (spoken && mounted.current && getState().settings.handsFree) onMic(true);
+  }
+
+  async function ask(question: string, spoken = false) {
     const q = question.trim();
     if (!q) return;
     setInput('');
@@ -48,18 +59,23 @@ export function Ask() {
     if (inCrisis(q)) { // stays on the phone: no Gemini, no memory search, just care and helplines
       setBusy(false);
       setTurns((ts) => [...ts, { id: Date.now(), question: q, text: t('safety.spoken'), matches: [], support: true }]);
+      reply(t('safety.spoken'), false);
       return;
     }
     const local = answer(q, memories);
+    const recent = turnsRef.current.filter((x) => !x.support).slice(-2);
     let text: string;
     let matches: Memory[];
     try {
       // AI answer grounded only in saved memories: local matches first, then the most recent ones.
-      const pool = [...local.matches, ...memories.filter((m) => !local.matches.includes(m))].slice(0, 80);
+      // The memories just talked about come first too, so a follow-up ("who was with me?") can find them.
+      const first = [...new Set([...local.matches, ...recent.flatMap((x) => x.matches)])];
+      const pool = [...first, ...memories.filter((m) => !first.includes(m))].slice(0, 80);
       const res = await fetch(apiUrl('/api/answer'), {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           question: q, replyLang: settings.speechLang, today: new Date().toDateString(),
+          earlier: recent.map((x) => ({ question: x.question.slice(0, 500), answer: x.text.slice(0, 800) })),
           memories: pool.map((m) => ({
             id: m.id, date: new Date(m.memoryDate).toDateString(), told: new Date(m.createdAt).toDateString(), title: m.ai.title,
             text: textOf(m).slice(0, 600), emotions: m.ai.emotions, place: m.ai.place, recordedAt: recordedAt(m), tags: m.ai.tags?.slice(0, 16),
@@ -81,15 +97,17 @@ export function Ask() {
     }
     setBusy(false);
     setTurns((ts) => [...ts, { id: Date.now(), question: q, text, matches: matches.slice(0, 6) }]);
+    reply(text, spoken);
   }
 
-  async function onMic() {
-    if (voice.phase === 'listening') return voice.finish();
-    if (voice.phase !== 'idle') return;
+  /** auto: listening for the next question after an answer was read; quiet means the conversation is over, not an error. */
+  async function onMic(auto = false) {
+    if (!auto && voice.phase === 'listening') return voice.finish();
+    if (!auto && voice.phase !== 'idle') return;
     try {
-      const heard = await voice.listen(CANDIDATES, settings.speechLang, { silenceMs: 1500, noSpeechMs: 7000, maxMs: 20000 });
-      if (heard) ask(heard.text);
-      else if (heard === null) toast(t('p.silence'));
+      const heard = await voice.listen(CANDIDATES, settings.speechLang, { silenceMs: 1500, noSpeechMs: auto ? 6000 : 7000, maxMs: 20000 });
+      if (heard) ask(heard.text, true);
+      else if (heard === null && !auto) toast(t('p.silence'));
     } catch (e) {
       if (e instanceof TranscribeError) toast(t('p.network')); // mic problems are shown by the voice.error effect
     }
@@ -166,7 +184,7 @@ export function Ask() {
             className="min-h-12 min-w-0 flex-1 border-0 bg-transparent text-[1.0625rem] text-ink outline-none" />
           <span className="relative inline-flex">
             {recording && <span className="pulse-ring absolute inset-0 rounded-full bg-primary/40" aria-hidden />}
-            <button type="button" onClick={onMic} aria-label={recording ? t('rec.stop') : t('ask.placeholder')} title={recording ? t('rec.stop') : t('ask.placeholder')}
+            <button type="button" onClick={() => onMic()} aria-label={recording ? t('rec.stop') : t('ask.placeholder')} title={recording ? t('rec.stop') : t('ask.placeholder')}
               className={`press relative flex size-12 items-center justify-center rounded-full text-on-primary cursor-pointer ${recording ? 'bg-ink' : 'bg-primary'}`}>
               {thinking ? <Loader2 className="animate-spin" size={22} aria-hidden /> : recording ? <Square size={18} fill="currentColor" aria-hidden /> : <Mic size={22} aria-hidden />}
             </button>
