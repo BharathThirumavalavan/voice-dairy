@@ -15,7 +15,7 @@ export type Said = { id: number; who: 'person'; text: string; voice?: Voice; ans
 export type Removal = { proposal: Proposal; asked: Said; state: 'asking' | 'unreached' | 'working' | 'unsure' | 'removed' | 'kept' };
 export type Told = {
   id: number; who: 'writer'; text: string; note?: Key; memoryIds: string[]; support?: boolean;
-  photosFor?: string; removal?: Removal; reminder?: Reminder & { answered?: 'yes' | 'no' };
+  photosFor?: string; leftOut?: string[]; removal?: Removal; reminder?: Reminder & { answered?: 'yes' | 'no' };
 };
 const REASONS: Record<number, Key> = { 401: 'writer.noDiary', 409: 'writer.meanwhile', 413: 'writer.tooLong', 422: 'writer.refused', 429: 'writer.tooFast' };
 const reasonFor = (e: unknown): Key => (e instanceof DiaryApiError && REASONS[e.status]) || 'writer.unreached';
@@ -107,7 +107,7 @@ function newTalk(uiLang: string) {
     }
     put({ busy: false, photosFor: open ? reply.openPhotosFor : null });
     tell({
-      text: reply.reply, note, support: reply.needsSupport, photosFor: reply.openPhotosFor ?? undefined, reminder: reply.reminder ?? undefined,
+      text: reply.reply, note, support: reply.needsSupport, leftOut: reply.leftOut, photosFor: reply.openPhotosFor ?? undefined, reminder: reply.reminder ?? undefined,
       memoryIds: touched.filter((id) => id !== reply.proposal?.memoryId),
       removal: reply.proposal ? { proposal: reply.proposal, asked: said, state: open ? 'asking' : 'kept' } : undefined,
     });

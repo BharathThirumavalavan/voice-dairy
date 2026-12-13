@@ -188,6 +188,36 @@ def test_a_telling_can_span_turns(ask):
     assert r["changed"][0]["memory"]["originalTranscript"] == "Yesterday I met Priya.\nShe gave me mangoes."
 
 
+LONG_TELLING = "Write this down. I went to the temple with Amma, it was very crowded, and then we met Priya near the tank and she cried about her job."
+
+
+def test_a_telling_is_never_cut_short(ask, gemini):
+    cut = step("write", leave_out=["Write this down.", "it was very crowded, and then we met Priya near the tank and she cried about her job."])
+    r = ask(LONG_TELLING, cut, cut)
+    assert r["changed"][0]["memory"]["originalTranscript"] == LONG_TELLING and r["leftOut"] == []
+    assert "she cried about her job" in gemini.seen[1]["second_look"]["why_not"]
+
+
+def test_the_writer_can_do_better_on_a_second_look_and_shows_what_it_left_out(ask):
+    r = ask(LONG_TELLING, step("write", leave_out=[LONG_TELLING[17:]]), step("write", leave_out=["Write this down."]))
+    assert r["changed"][0]["memory"]["originalTranscript"] == LONG_TELLING[17:] and r["leftOut"] == ["Write this down."]
+
+
+@pytest.mark.parametrize("told, old, right", [
+    ("Went to Kavitha's wedding. Kavitha wore red.", "Kavitha", "Kavya"),
+    ("கவிதாவோட வீட்டுக்கு போனேன். கவிதா சமைச்சா.", "கவிதா", "காவ்யா"),
+])
+def test_a_corrected_name_can_be_taken_out_of_the_original(ask, store, client, gemini, told, old, right):
+    keep(store, memory("k", "2026-12-01", told, editedTranscript=told.replace(old, right), audioId="audio-k"))
+    r = ask("take the old name out completely", {**step("remove_words", memory="m1", words=[old]), "reply": "Shall I take out the old name?"}, focusMemoryId="k")
+    assert gemini.seen[0]["opened"][0]["first_told"] == told
+    assert r["proposal"]["words"] == old and r["changed"] == [] and old in everything(store)
+    done = client.post(f"/api/writer/proposals/{r['proposal']['id']}/confirm").json()
+    m = done["changed"][0]["memory"]
+    assert old not in everything(store) and m["originalTranscript"] == told.replace(old, right) and "editedTranscript" not in m
+    assert done["proposal"]["kind"] == "recording" and done["proposal"]["fileId"] == "audio-k"
+
+
 def test_a_telling_is_never_dated_in_the_future(ask, gemini):
     plan = {**step("write", day="2026-12-14"), "reply": "Noted."}
     r = ask("Tomorrow I am going to Madurai", plan, plan)
@@ -353,12 +383,14 @@ def test_a_photo_removal_cut_short_can_be_finished(ask, store, client, monkeypat
     assert store.deleted_files == ["photo-1"] and store.get_memory(MINE, "temple").memory["photos"] == ["photo-2"]
 
 
-def test_several_things_at_once(ask, store):
+def test_several_things_at_once(ask, store, gemini):
     keep(store, WEDDING)
-    r = ask("her name is Kavya not Kavitha, take out the bit about Arun, and today I planted roses, let me add a photo to it", {"steps": [
+    plan = {"steps": [
         {"do": "remove_words", "memory": "m1", "words": ["I shouted at my son Arun in the morning."]},
         {"do": "open_photos"}, {"do": "write", "leave_out": ["her name is Kavya not Kavitha, take out the bit about Arun, and", ", let me add a photo to it"]},
-        {"do": "correct", "memory": "m1", "changes": [{"wrong": "Kavitha", "right": "Kavya"}]}], "reply": "Shall I take that part out?"}, focusMemoryId="wedding")
+        {"do": "correct", "memory": "m1", "changes": [{"wrong": "Kavitha", "right": "Kavya"}]}], "reply": "Shall I take that part out?"}
+    r = ask("her name is Kavya not Kavitha, take out the bit about Arun, and today I planted roses, let me add a photo to it", plan, plan, focusMemoryId="wedding")
+    assert len(gemini.seen) == 2 and len(r["leftOut"]) == 2
     assert [c["memory"]["id"] for c in r["changed"]] == ["wedding", r["added"]] and r["openPhotosFor"] == r["added"]
     assert r["changed"][1]["memory"]["originalTranscript"] == "today I planted roses"
     assert r["proposal"]["version"] == r["changed"][0]["version"] and r["proposal"]["words"].startswith("I shouted")
