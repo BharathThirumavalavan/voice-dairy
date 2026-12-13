@@ -66,6 +66,7 @@ class Plan(BaseModel):
 class Turn(BaseModel):
     who: Literal["person", "writer"]
     said: str = Field(max_length=8000)
+    answered: Literal["yes", "no"] | None = None
 
 
 class WriterAsk(BaseModel):
@@ -252,7 +253,8 @@ class Book:
         conversation, turn = [], 0
         for t in self.conversation:
             turn += t.who == "person"
-            conversation.append(({"turn": turn} if t.who == "person" else {}) | {"who": t.who, "said": engines.redact(t.said)})
+            conversation.append(({"turn": turn} if t.who == "person" else {}) | {"who": t.who, "said": engines.redact(t.said)}
+                                | ({"they_answered": t.answered} if t.answered else {}))
         seen = {
             "reply_language": engines.LANG_NAMES.get(lang, "English"),
             "now": self.clock.minute,
@@ -281,6 +283,7 @@ class Work:
     new: dict | None = None
     removal: tuple[str, dict] | None = None
     photos_for: str | None = None
+    offers_photos: bool = False
     left_out: list[str] = field(default_factory=list)
     reminder: dict | None = None
 
@@ -444,7 +447,7 @@ def remove_photos(step: Step, work: Work):
     photos = photos_of(copy)
     chosen = [photos[n - 1] for n in dict.fromkeys(step.photos or []) if 1 <= n <= len(photos)] or (photos if len(photos) == 1 else [])
     if not chosen:
-        raise SecondLook(f"{name} has {len(photos)} photos. " + ("Ask which one, by its number." if photos else "Tell them there is none to take out."))
+        raise SecondLook(f"{name} has {len(photos)} photos. " + ("Ask which ones, by number, or whether they mean all of them." if photos else "Tell them there is none to take out."))
     work.propose(name, {"kind": "photo", "files": chosen})
 
 
@@ -456,9 +459,10 @@ def remove_recording(step: Step, work: Work):
 
 
 def open_photos(step: Step, work: Work):
-    if not step.memory and not work.new:
-        raise SecondLook("Say which memory the photos are for, or ask them.")
-    work.photos_for = work.copy_of(step)[0] if step.memory else "new"
+    if step.memory or work.new:
+        work.photos_for = work.copy_of(step)[0] if step.memory else "new"
+    else:
+        work.offers_photos = True
 
 
 def remind(step: Step, work: Work):
@@ -500,7 +504,8 @@ def think(book: Book, lang: str) -> tuple[Plan, Work | None, list[str]]:
         try:
             if lang in engines.SCRIPTS and engines.wrong_script([plan.reply], lang):
                 raise SecondLook(f"The reply was not written in {engines.LANG_NAMES.get(lang)}.")
-            return plan, worked_out(plan, book, last_try), shown(plan, book)
+            work, names = worked_out(plan, book, last_try), shown(plan, book)
+            return plan, work, names or (list(book.pages)[:NEWEST_OPENED] if work.offers_photos else [])
         except SecondLook as missed:
             book.open(missed.open)
             second_look = {"you_chose": plan.model_dump(exclude_none=True), "why_not": engines.redact(missed.why)}
@@ -548,14 +553,14 @@ def propose(diary_id: int, stored: diary.StoredMemory, removal: dict, lang: str)
                                   + [memory["followUps"][i]["answer"][s:e] for i, s, e in removal["answers"]]
                                   + list(dict.fromkeys(memory["originalTranscript"][s:e] for s, e in removal["original"])))
     elif kind != "memory":
-        what["fileId"] = removal["files"][0]
+        what["fileIds"] = removal["files"]
     return {"id": keep_proposal(diary_id, memory["id"], stored.version, {**removal, "lang": lang}), "memoryId": memory["id"],
             "title": memory["ai"]["title"], "memoryDate": memory["memoryDate"], "version": stored.version, "kind": kind, **what}
 
 
 def writer_reply(reply: str, **what) -> dict:
     return {"reply": reply, "memoryIds": [], "added": None, "changed": [], "removedMemoryIds": [], "removedFileIds": [],
-            "proposal": None, "openPhotosFor": None, "reminder": None, "needsSupport": False, "leftOut": [], **what}
+            "proposal": None, "openPhotosFor": None, "offersPhotos": False, "reminder": None, "needsSupport": False, "leftOut": [], **what}
 
 
 def line(lang: str, key: str) -> str:
@@ -629,7 +634,7 @@ def ask_writer(ask: WriterAsk, diary_id: int = Depends(diary.current_diary)):
     concerned = [*(s.memory["id"] for s in changed), *([proposal["memoryId"]] if proposal else []), *(latest[n].memory["id"] for n in names)]
     return writer_reply(
         reply.strip()[:800], memoryIds=list(dict.fromkeys(concerned)), added=latest["new"].memory["id"] if work.new else None,
-        changed=[asdict(s) for s in changed], proposal=proposal, reminder=work.reminder, leftOut=work.left_out,
+        changed=[asdict(s) for s in changed], proposal=proposal, reminder=work.reminder, leftOut=work.left_out, offersPhotos=work.offers_photos,
         openPhotosFor=latest[work.photos_for].memory["id"] if work.photos_for else None)
 
 
@@ -641,7 +646,7 @@ def confirm(proposal_id: str, diary_id: int = Depends(diary.current_diary)):
     memory_id, version, removal = found
     kind, lang, files = removal["kind"], removal["lang"], removal.get("files") or []
     stored = diary.get_memory(diary_id, memory_id)
-    finishing = stored and files and files[0] not in recordings_of(stored.memory) + photos_of(stored.memory)
+    finishing = stored and files and not {*files} & {*recordings_of(stored.memory), *photos_of(stored.memory)}
     if not stored or (stored.version != version and not finishing):
         drop_proposal(diary_id, proposal_id)
         raise HTTPException(409, "the memory changed")
@@ -652,22 +657,21 @@ def confirm(proposal_id: str, diary_id: int = Depends(diary.current_diary)):
             drop_proposal(diary_id, proposal_id)
             return writer_reply(line(lang, "gone"), removedMemoryIds=[memory_id],
                                 removedFileIds=recordings_of(stored.memory) + photos_of(stored.memory))
-        memory = deepcopy(stored.memory)
+        memory, still_saying = deepcopy(stored.memory), []
         if kind == "words":
-            following = {"kind": "recording", "files": take_out_words(memory, removal["text"], removal["answers"], lang, removal.get("original", ()))}
-        else:
-            take_out_file(memory, files[0])
-            following = {"kind": kind, "files": files[1:]}
+            still_saying = take_out_words(memory, removal["text"], removal["answers"], lang, removal.get("original", ()))
+        for file_id in files:
+            take_out_file(memory, file_id)
         if not finishing:
             stored = diary.put_memory(diary_id, memory, version)
-    if files:
-        diary.delete_file(diary_id, files[0])
+    for file_id in files:
+        diary.delete_file(diary_id, file_id)
     drop_proposal(diary_id, proposal_id)
     reply = line(lang, "gone")
-    if following["files"]:
-        reply += " " + line(lang, "recording_left" if kind == "words" else "agree")
-    return writer_reply(reply, memoryIds=[memory_id], changed=[asdict(stored)], removedFileIds=files[:1],
-                        proposal=propose(diary_id, stored, following, lang) if following["files"] else None)
+    if still_saying:
+        reply += " " + line(lang, "recording_left")
+    return writer_reply(reply, memoryIds=[memory_id], changed=[asdict(stored)], removedFileIds=files,
+                        proposal=propose(diary_id, stored, {"kind": "recording", "files": still_saying}, lang) if still_saying else None)
 
 
 @router.delete("/api/writer/proposals/{proposal_id}", status_code=204)

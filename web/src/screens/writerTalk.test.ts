@@ -60,6 +60,32 @@ describe('asking the Writer', () => {
     expect(speak).toHaveBeenCalledWith('Here it is.');
   });
 
+  it('begins by listening', () => {
+    expect(open().get().yourTurn).toBe(true);
+  });
+
+  it('hands the turn back after answering someone who spoke, and after they tap an answer', async () => {
+    vi.mocked(askWriter).mockResolvedValue(proposing);
+    const talk = open();
+    const asking = talk.hear('remove the temple memory', voice('x'), null);
+    expect(talk.get().yourTurn).toBe(false);
+    await asking;
+    expect(talk.get().yourTurn).toBe(true);
+    talk.takeTurn();
+    talk.keep(true);
+    expect(speak).toHaveBeenLastCalledWith('Kept. Nothing was removed.');
+    expect(talk.get().yourTurn).toBe(true);
+  });
+
+  it.each([
+    ['they typed', undefined, reply(), false], ['they need support', voice('x'), reply({ needsSupport: true }), false], ['they closed', voice('x'), reply(), true],
+  ])('does not listen by itself when %s', async (_, spoken, answer, closes) => {
+    const talk = open();
+    vi.mocked(askWriter).mockImplementation(async () => { if (closes) talk.leave(); return answer; });
+    await talk.hear('temple', spoken, null);
+    expect(talk.get().yourTurn).toBe(false);
+  });
+
   it('sends nothing when the words sound like self-harm, and shows the helplines', async () => {
     const talk = open();
     await talk.hear('I want to die', voice('x'), null);
@@ -166,6 +192,16 @@ describe('a proposed removal', () => {
     vi.mocked(askWriter).mockResolvedValue(reply());
     await talk.hear(words, spoken, toThisQuestion ? question : null);
     expect(confirmProposal).not.toHaveBeenCalled();
+  });
+
+  it('tells the Writer afterwards that the answer was no', async () => {
+    const { talk } = await openQuestion();
+    talk.keep();
+    vi.mocked(askWriter).mockResolvedValue(reply());
+    await talk.hear('show me the roses', undefined, null);
+    const asked = vi.mocked(askWriter).mock.calls.at(-1)![0];
+    expect(asked.text).toBe('show me the roses');
+    expect(asked.history.at(-1)).toEqual({ who: 'writer', said: 'Shall I remove it?', answered: 'no' });
   });
 
   it('is dropped by closing', async () => {

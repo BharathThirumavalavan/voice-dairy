@@ -49,6 +49,7 @@ public class DeviceVoice extends Plugin {
             if (!Boolean.TRUE.equals(ready)) { call.reject("No text-to-speech engine"); return; }
             if (tts.isLanguageAvailable(locale) < TextToSpeech.LANG_AVAILABLE) { call.reject("No voice installed for " + locale); return; }
             tts.setLanguage(locale);
+            tts.setSpeechRate(call.getFloat("pace", 1f));
             if (Boolean.TRUE.equals(call.getBoolean("onlyOnPhone", false))) {
                 Voice onPhone = voiceOnPhone(locale);
                 if (onPhone == null || tts.setVoice(onPhone) != TextToSpeech.SUCCESS) { call.reject("No voice on this phone for " + locale); return; }

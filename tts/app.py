@@ -38,7 +38,8 @@ REF_TEXT = "என் சித்தப்பா தஞ்சையில் �
 STEPS = int(os.getenv("DHVAANI_STEPS") or 8)  # 8 ≈ real time on a laptop CPU; 16 = higher quality, ~2.5x slower
 
 SARVAM_VOICE_URL = (os.getenv("SARVAM_URL") or "https://api.sarvam.ai").rstrip("/") + "/text-to-speech"
-SARVAM_VOICE = {"model": "bulbul:v3", "speaker": "kavitha", "speech_sample_rate": 24000, "enable_preprocessing": True}
+PACE = 1.2
+SARVAM_VOICE = {"model": "bulbul:v3", "speaker": "kavitha", "pace": PACE, "speech_sample_rate": 24000, "enable_preprocessing": True}
 SARVAM_TIMEOUT_S = 4
 SCRIPT_LANGS = [("\u0B80-\u0BFF", "ta"), ("\u0C00-\u0C7F", "te"), ("\u0C80-\u0CFF", "kn"), ("\u0D00-\u0D7F", "ml"), ("\u0980-\u09FF", "bn"), ("\u0900-\u097F", "hi")]
 
@@ -123,7 +124,7 @@ def voice_engine() -> str:
 
 
 def phrase_path(sentence: str) -> Path:
-    return CACHE / f"{hashlib.sha1(f'{STEPS}|{REF_TEXT}|{sentence}'.encode()).hexdigest()}.wav"
+    return CACHE / f"{hashlib.sha1(f'{STEPS}|{PACE}|{REF_TEXT}|{sentence}'.encode()).hexdigest()}.wav"
 
 
 def recently_heard(voice: str, sentence: str, render) -> bytes:
@@ -167,7 +168,7 @@ def speak_local(sentence: str) -> bytes:
     with tempfile.TemporaryDirectory() as folder:
         out = Path(folder) / "speech.wav"
         with lock:
-            model.synthesize(sentence, REF_WAV, REF_TEXT, str(out), num_step=STEPS)
+            model.synthesize(sentence, REF_WAV, REF_TEXT, str(out), num_step=STEPS, speed=PACE)
         return out.read_bytes()
 
 

@@ -6,7 +6,7 @@ export type StoredMemory = { memory: Memory; version: number };
 
 export type WriterAsk = {
   text: string;
-  history: { who: 'person' | 'writer'; said: string }[];
+  history: { who: 'person' | 'writer'; said: string; answered?: 'yes' | 'no' }[];
   lang: string;
   now: string;
   focusMemoryId: string | null;
@@ -15,7 +15,7 @@ export type WriterAsk = {
 export type Proposal = { id: string; memoryId: string; title: string; memoryDate: string; version: number } & (
   | { kind: 'memory' }
   | { kind: 'words'; words: string }
-  | { kind: 'photo' | 'recording'; fileId: string }
+  | { kind: 'photo' | 'recording'; fileIds: string[] }
 );
 
 export type WriterReply = {
@@ -27,6 +27,7 @@ export type WriterReply = {
   removedFileIds: string[];
   proposal: Proposal | null;
   openPhotosFor: string | null;
+  offersPhotos?: boolean;
   reminder: { what: string; when: string } | null;
   needsSupport: boolean;
   leftOut?: string[];

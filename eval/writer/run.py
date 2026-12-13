@@ -96,7 +96,7 @@ def wrongs(want: dict, r: dict, before: dict, after: dict, confirmed: dict | Non
     if proposes and proposal:
         expect((proposal["kind"], proposal["memoryId"]) == (proposes["kind"], proposes["memory"]), f"proposed {proposal['kind']} of {proposal['memoryId']}")
         holds(proposal.get("words", ""), proposes, "the proposal")
-        expect(proposal.get("fileId") == proposes.get("file"), "proposed another file")
+        expect(proposal.get("fileIds", []) == proposes.get("files", []), "proposed another file")
     if confirmed:
         left = [words(c["memory"]) for c in confirmed["changed"]]
         holds(" ".join(left), {"has": want.get("then_has", []), "lacks": want.get("then_lacks", [])}, "after confirming, the memory")

@@ -15,13 +15,13 @@ export type Said = { id: number; who: 'person'; text: string; voice?: Voice; ans
 export type Removal = { proposal: Proposal; asked: Said; state: 'asking' | 'unreached' | 'working' | 'unsure' | 'removed' | 'kept' };
 export type Told = {
   id: number; who: 'writer'; text: string; note?: Key; memoryIds: string[]; support?: boolean;
-  photosFor?: string; leftOut?: string[]; removal?: Removal; reminder?: Reminder & { answered?: 'yes' | 'no' };
+  photosFor?: string; offersPhotos?: boolean; leftOut?: string[]; removal?: Removal; reminder?: Reminder & { answered?: 'yes' | 'no' };
 };
 const REASONS: Record<number, Key> = { 401: 'writer.noDiary', 409: 'writer.meanwhile', 413: 'writer.tooLong', 422: 'writer.refused', 429: 'writer.tooFast', 503: 'writer.resting' };
 const reasonFor = (e: unknown): Key => (e instanceof DiaryApiError && REASONS[e.status]) || 'writer.unreached';
 
 type Unsent = { said: Said; why: Key };
-export type Talk = { lines: (Said | Told)[]; busy: boolean; unsent: Unsent | null; photosFor: string | null };
+export type Talk = { lines: (Said | Told)[]; busy: boolean; unsent: Unsent | null; photosFor: string | null; yourTurn: boolean };
 
 const HISTORY = 20;
 const NOTHING: WriterReply = {
@@ -44,20 +44,29 @@ export function createWriterTalk(uiLang: string): WriterTalk {
 function newTalk(uiLang: string) {
   const t = (key: Key) => translate(uiLang, key);
   const listeners = new Set<() => void>();
-  let state: Talk = { lines: [], busy: false, unsent: null, photosFor: null };
+  let state: Talk = { lines: [], busy: false, unsent: null, photosFor: null, yourTurn: false };
   let open = true;
+  let aloud = true;
   let focus: string | null = null;
 
   const put = (next: Partial<Talk>) => { state = { ...state, ...next }; listeners.forEach((l) => l()); };
   const person = (text: string, voice: Voice | undefined, answering: number | null) => {
     const said: Said = { id: ++lastId, who: 'person', text, voice, answering };
-    put({ lines: [...state.lines, said], unsent: null });
+    put({ lines: [...state.lines, said], unsent: null, yourTurn: false });
     return said;
   };
   const tell = (told: Omit<Told, 'id' | 'who' | 'memoryIds'> & { memoryIds?: string[] }) =>
     put({ lines: [...state.lines, { memoryIds: [], ...told, id: ++lastId, who: 'writer' }] });
   const revise = (id: number, next: Partial<Told>) =>
     put({ lines: state.lines.map((l) => (l.id === id && l.who === 'writer' ? { ...l, ...next } : l)) });
+
+  const say = (text: string) => {
+    if (!open || !aloud) return;
+    void speak(text);
+    put({ yourTurn: true });
+  };
+  const answerTo = ({ removal, reminder }: Told) =>
+    removal ? ({ removed: 'yes', kept: 'no' } as const)[removal.state as 'removed' | 'kept'] : reminder?.answered;
 
   const question = (): Told | undefined => {
     const last = state.lines.filter((l): l is Told => l.who === 'writer' && !!(l.removal || l.reminder)).at(-1);
@@ -80,7 +89,7 @@ function newTalk(uiLang: string) {
 
   const historyBefore = (said: Said) =>
     state.lines.slice(0, state.lines.findIndex((l) => l.id === said.id)).filter((l) => l.text && !inCrisis(l.text))
-      .slice(-HISTORY).map((l) => ({ who: l.who, said: l.text }));
+      .slice(-HISTORY).map((l) => ({ who: l.who, said: l.text, answered: l.who === 'writer' ? answerTo(l) : undefined }));
 
   const voiceThatTold = (reply: WriterReply, said: Said) => {
     const memory = reply.changed.find((c) => c.memory.id === reply.added)?.memory;
@@ -90,7 +99,7 @@ function newTalk(uiLang: string) {
       .reduce((best, s) => (shared(s) > shared(best) ? s : best), said).voice;
   };
 
-  async function take(reply: WriterReply, said: Said, aloud: boolean) {
+  async function take(reply: WriterReply, said: Said) {
     let note: Key | undefined;
     await applyWriterReply(reply).catch(() => { note = 'writer.notStored'; });
     const voice = reply.added ? voiceThatTold(reply, said) : undefined;
@@ -107,11 +116,12 @@ function newTalk(uiLang: string) {
     }
     put({ busy: false, photosFor: open ? reply.openPhotosFor : null });
     tell({
-      text: reply.reply, note, support: reply.needsSupport, leftOut: reply.leftOut, photosFor: reply.openPhotosFor ?? undefined, reminder: reply.reminder ?? undefined,
+      text: reply.reply, note, support: reply.needsSupport, leftOut: reply.leftOut, photosFor: reply.openPhotosFor ?? undefined, offersPhotos: reply.offersPhotos, reminder: reply.reminder ?? undefined,
       memoryIds: touched.filter((id) => id !== reply.proposal?.memoryId),
       removal: reply.proposal ? { proposal: reply.proposal, asked: said, state: open ? 'asking' : 'kept' } : undefined,
     });
-    if (aloud && open) void speak(reply.reply);
+    say(reply.reply);
+    if (reply.needsSupport) put({ yourTurn: false });
   }
 
   async function send(said: Said) {
@@ -126,7 +136,7 @@ function newTalk(uiLang: string) {
       recheckServer();
       return keepUnsent(said, reasonFor(e));
     }
-    await take(reply, said, !!said.voice);
+    await take(reply, said);
   }
 
   async function askAgain(line: Told, because: Key) {
@@ -150,10 +160,10 @@ function newTalk(uiLang: string) {
     await take({
       ...NOTHING, reply: t(now ? 'writer.asItIsNow' : 'writer.gone'),
       changed: now ? [now] : [], removedMemoryIds: now ? [] : [proposal.memoryId],
-    }, asked, false);
+    }, asked);
   }
 
-  async function confirm(spoken = false) {
+  async function confirm() {
     const line = question();
     if (!line?.removal) return;
     const { proposal, asked, state: was } = line.removal;
@@ -171,25 +181,26 @@ function newTalk(uiLang: string) {
       return settle(line, status >= 400 && status < 500 ? 'unreached' : 'unsure');
     }
     settle(line, 'removed');
-    await take(reply, asked, spoken || !!asked.voice);
+    await take(reply, asked);
   }
 
-  function keep(spoken = false) {
+  function keep(saySo = false) {
     const line = question();
     if (!line?.removal || line.removal.state === 'unsure') return;
     stopSpeaking();
     settle(line, 'kept');
     dropProposal(line.removal.proposal.id).catch(() => {});
-    if (spoken) void speak(t('writer.kept'));
+    if (saySo) say(t('writer.kept'));
   }
 
-  async function answerReminder(yes: boolean) {
+  async function answerReminder(yes: boolean, goOn = true) {
     const line = question();
     if (!line?.reminder) return;
     stopSpeaking();
     const isSet = yes && (await setReminder(line.reminder, '').catch(() => false));
     if (yes) toast(t(isSet ? 'remind.isSet' : 'remind.blocked'));
     if (isSet || !yes) revise(line.id, { reminder: { ...line.reminder, answered: yes ? 'yes' : 'no' } });
+    if (goOn) put({ yourTurn: open && aloud });
   }
 
   async function route(said: Said) {
@@ -198,18 +209,18 @@ function newTalk(uiLang: string) {
     if (inCrisis(said.text)) {
       keep();
       tell({ text: t('safety.spoken'), support: true });
-      if (said.voice) void speak(t('safety.spoken'));
+      if (aloud) void speak(t('safety.spoken'));
       return;
     }
     if (answer && line?.reminder) return answerReminder(answer === 'yes');
-    if (answer === 'no' && line?.removal?.state !== 'unsure') return keep(!!said.voice);
-    if (answer === 'yes' && said.voice) return confirm(true);
+    if (answer === 'no' && line?.removal?.state !== 'unsure') return keep(true);
+    if (answer === 'yes' && said.voice) return confirm();
     if (answer === 'yes' && line?.removal) {
       revise(line.id, { removal: undefined });
       return tell({ text: t('writer.tapYes'), removal: line.removal });
     }
     keep();
-    if (line?.reminder) void answerReminder(false);
+    if (line?.reminder) void answerReminder(false, false);
     await send(said);
   }
 
@@ -231,16 +242,30 @@ function newTalk(uiLang: string) {
     get: () => state,
     subscribe: (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; },
     question: () => question()?.id ?? null,
-    hear: (text: string, voice: Voice | undefined, answering: number | null) => route(person(text, voice, answering)),
-    keepUnheard: (voice: Voice, answering: number | null) => keepUnsent(person('', voice, answering), 'writer.unheard'),
+    hear: (text: string, voice: Voice | undefined, answering: number | null, typed = !voice) => {
+      aloud = !typed;
+      return route(person(text, voice, answering));
+    },
+    keepUnheard: (voice: Voice, answering: number | null) => {
+      aloud = true;
+      keepUnsent(person('', voice, answering), 'writer.unheard');
+    },
     retry,
     confirm,
     keep,
     answerReminder,
+    takeTurn: () => put({ yourTurn: false }),
+    giveTurn: () => put({ yourTurn: aloud }),
     showPhotos: (photosFor: string | null) => put({ photosFor }),
-    enter: () => { open = true; left = null; },
+    enter: () => {
+      open = true;
+      left = null;
+      aloud = true;
+      put({ yourTurn: !state.busy && !state.unsent });
+    },
     leave: (comingBack = false) => {
       open = false;
+      put({ yourTurn: false });
       stopSpeaking();
       keep();
       left = comingBack || state.busy || state.unsent ? { talk, hadMemories: diaryHasMemories() } : null;

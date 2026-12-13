@@ -20,7 +20,7 @@ def voice(tmp_path, monkeypatch):
         return io.BytesIO(json.dumps({"audios": [base64.b64encode(b"sarvam audio").decode()]}).encode())
 
     class DhVaani:
-        def synthesize(self, sentence, ref_wav, ref_text, out, num_step):
+        def synthesize(self, sentence, ref_wav, ref_text, out, num_step, speed):
             with open(out, "wb") as f:
                 f.write(b"dhvaani audio")
 
