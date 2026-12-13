@@ -100,5 +100,16 @@ describe('searchIndex', () => {
     expect(understand).toHaveBeenCalledTimes(1);
     expect(s.get('m1').ai.tags).toBeUndefined();
   });
+
+  it('waits while a memory is being recorded, so recording keeps the Gemini quota', async () => {
+    vi.stubGlobal('location', { hash: '#/record?auto=1' });
+    const s = await setup([mem('m1', 'kovil ponen')]);
+    await s.enrichMemories();
+    expect(understand).not.toHaveBeenCalled();
+    (globalThis.location as { hash: string }).hash = '#/home';
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(s.get('m1').ai.tags).toEqual(['temple', 'கோவில்']);
+    vi.unstubAllGlobals();
+  });
 });
 

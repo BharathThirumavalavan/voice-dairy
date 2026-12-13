@@ -31,6 +31,7 @@ GOOGLE_OK = (200, {"status": "completed", "steps": [{"content": [{"type": "text"
 
 @pytest.fixture(autouse=True)
 def no_speech_keys(monkeypatch):
+    monkeypatch.setattr(engines, "gemini_rest_until", 0.0)
     monkeypatch.delenv("SARVAM_API_KEY", raising=False)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("SPEECH_ENGINE", raising=False)
@@ -208,6 +209,24 @@ def test_gemini_chain_respects_total_budget(monkeypatch):
         pass
     assert time.monotonic() - t < 2.0  # gave up within budget instead of 3 x 12 s
     assert all(c <= 1.5 for c in calls)
+
+
+def test_after_a_failure_gemini_rests_instead_of_stalling_every_step(monkeypatch):
+    import httpx
+    monkeypatch.setenv("GEMINI_API_KEY", "test")
+    calls = []
+
+    def down(*a, **kw):
+        calls.append(1)
+        raise httpx.ConnectError("venue wifi")
+
+    monkeypatch.setattr(engines.http, "post", down)
+    for _ in range(2):
+        with pytest.raises(Exception):
+            engines.gemini_json("sys", "hi", {})
+    assert len(calls) == len(engines.GEMINI_FALLBACKS)  # the second call never went out
+    assert client.post("/api/analyze", json={"text": "office la nalla day"}).status_code == 502  # app falls back at once
+    assert len(calls) == len(engines.GEMINI_FALLBACKS)
 
 
 def test_english_words_written_in_latin_only_where_safe(monkeypatch):

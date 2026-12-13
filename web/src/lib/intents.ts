@@ -27,3 +27,44 @@ export function intentOf(text: string | null | undefined, allowed: Intent[]): In
   }
   return null;
 }
+
+export type Edit = { find: string; with?: string } | 'undo';
+
+const REPLACE = [
+  /^(?:please\s+)?(?:change|replace|make)\s+(.+?)\s+(?:to|with|into|as)\s+(.+)$/i,
+  /^(.+?)\s+(?:illa|illai|illa,|இல்ல|இல்லை|nahi|nahin|नहीं)\s+(.+)$/i,
+];
+const REMOVE = [
+  /^(?:please\s+)?(?:remove|delete|cut|erase|drop|hatao|nikalo)\s+(?:the\s+)?(?:words?\s+|part\s+)?(.+)$/i,
+  /^(.+?)\s+(?:thookku|thooku|eduthudu|eduthuru|neekku|vendam|venam|hatao|hata do|nikalo|remove|delete|நீக்கு|எடுத்துடு|தூக்கு|வேண்டாம்|हटाओ|हटा दो|निकालो)$/i,
+];
+const UNDO = /^(?:undo|undo that|go back|put it back|munnadi maadhiri|पहले जैसा)$/i;
+
+/** A spoken change to the transcript: "remove low power", "low power thookku", "change when to irunthu", "when illa irunthu". */
+export function editOf(said: string | null | undefined): Edit | null {
+  const s = (said ?? '').trim().replace(/[.!?।]+$/, '');
+  if (UNDO.test(s)) return 'undo';
+  for (const re of REPLACE) { const m = s.match(re); if (m) return { find: m[1], with: m[2] }; }
+  for (const re of REMOVE) { const m = s.match(re); if (m) return { find: m[1] }; }
+  return null;
+}
+
+const bare = (w: string) => w.toLowerCase().replace(/[.,!?;:"'“”‘’()…।]/g, '');
+
+/** The text with the first run of words matching `find` removed or replaced; null when those words aren't in it. */
+export function applyEdit(edit: { find: string; with?: string }, text: string): string | null {
+  const words = text.split(/\s+/).filter(Boolean);
+  const want = edit.find.split(/\s+/).map(bare).filter(Boolean);
+  if (!want.length) return null;
+  for (let i = 0; i + want.length <= words.length; i++) {
+    if (want.every((w, j) => bare(words[i + j]) === w)) {
+      const before = words.slice(0, i);
+      const added = edit.with?.split(/\s+/) ?? [];
+      const stop = words[i + want.length - 1].match(/[.,!?;:।]+$/)?.[0];
+      const keeper = added.length ? added : before; // the sentence's full stop stays with the words now ending it
+      if (stop && keeper.length && !/[.,!?;:।]$/.test(keeper[keeper.length - 1])) keeper[keeper.length - 1] += stop;
+      return [...before, ...added, ...words.slice(i + want.length)].join(' ');
+    }
+  }
+  return null;
+}

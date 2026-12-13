@@ -274,7 +274,7 @@
   "voice.speakNow": "Answer by voice",
   "voice.done": "I'm done",
   "voice.didntCatch": "Sorry, I didn't catch that. Tap the mic to answer again, or use the buttons.",
-  "confirm.voiceShort": "Tap the mic and say “yes” · “no” · “edit”",
+  "confirm.voiceShort": "Say “yes” · “remove …” · “change … to …” · “record again”",
   "reflect.voiceShort": "Tap the mic to answer, or say “skip”",
   "reflect.gemini": "Understood by Gemini",
   "review.voiceShort": "Tap the mic and say “yes” to save",
@@ -345,8 +345,8 @@
   "safety.elderline": "Elderline, for senior citizens",
   "safety.emergency": "Emergency",
   "set.privacy6": "Before any text goes to Gemini, phone, account, card and ID numbers, email addresses and PINs are removed on the server. A memory about wanting to die or self-harm is never sent to Gemini; the app shows free helplines instead.",
-  "set.handsFree": "Stop automatically when I finish speaking",
-  "set.handsFreeNote": "Nothing records until you tap the mic. After that, I stop listening when you go quiet.",
+  "set.handsFree": "Hands-free: talk me through each step",
+  "set.handsFreeNote": "Nothing records until you tap the mic. After that I stop when you go quiet, read each question aloud and listen for your answer.",
   "set.diaryStyle": "Diary page look",
   "set.diaryStyleNote": "Show your words on a ruled diary page while you speak and when you read a memory.",
   "book.open": "Read as a diary",
@@ -413,5 +413,11 @@
   "set.readWith.dhvani": "App's voice",
   "set.readWith.device": "Phone's voice",
   "c.showMore": "Show more",
-  "c.showLess": "Show less"
+  "c.showLess": "Show less",
+  "voice.confirmAsk": "Say yes to keep it. To fix it, say “remove” and the words, or “change … to …”.",
+  "voice.edited": "Changed. Say yes to keep it, another change, or “undo”.",
+  "voice.undone": "Put back. Say yes to keep it, or another change.",
+  "voice.notFound": "I couldn’t find “{what}” in your words. Say it again, or say yes to keep it.",
+  "voice.whatToChange": "What should I change? Say “remove” and the words, “change … to …”, or “record again”.",
+  "voice.again": "Sorry, once more please?"
 }
