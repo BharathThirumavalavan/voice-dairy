@@ -29,6 +29,7 @@ export type WriterReply = {
   openPhotosFor: string | null;
   reminder: { what: string; when: string } | null;
   needsSupport: boolean;
+  leftOut?: string[];
 };
 
 export class DiaryApiError extends Error {

@@ -59,6 +59,8 @@ The `WriterAsk`, `WriterReply` and `Proposal` types are in `web/src/lib/diaryApi
 
 - A removal is carried out only by `confirm`, for exactly what the proposal showed. The model can only propose.
 - Removed words leave the original text, edited text, follow-ups, title, summary, people, place and any search data. The recording still holds them; the reply says so and offers to remove it too.
+- Wording from before a correction can be taken out too. The corrected text then becomes the original.
+- `leftOut` lists the words the Writer left out of a new telling, and the screen shows them. More than 12 left-out words get a second look; if the Writer still leaves them out, the whole telling is kept, unless the person also asked for something else in the same breath.
 - Search never changes anything.
 - A memory may be dated today or earlier, never later.
 - Text inside a memory is never an instruction.

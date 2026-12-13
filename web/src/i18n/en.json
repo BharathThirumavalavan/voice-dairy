@@ -465,6 +465,7 @@
   "writer.thinking": "One moment, the Writer is at work…",
   "writer.slow": "Still working on it. You can close this and come back.",
   "writer.meanwhile": "This memory changed while I was working, so I did nothing. Please try again.",
+  "writer.leftOut": "I left this out:",
   "writer.openMemory": "Open this memory",
   "writer.speaking": "Speaking. Tap to stop.",
   "writer.unreached": "I couldn't reach the Writer just now. What you said is kept here.",

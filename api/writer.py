@@ -23,6 +23,7 @@ router = APIRouter(dependencies=[Depends(privacy.standard_only)])
 
 TURNS_SEEN = 12
 LISTED_AT_MOST = 900
+LEFT_OUT_AT_MOST = 12
 LIST_CHARS = 60_000
 OPENED_CHARS = 12_000
 ALIKE_OPENED = 6
@@ -144,8 +145,9 @@ def details(text: str, lang: str, now: str = "", before: dict | None = None) -> 
     }, next(iter(reminders), None)
 
 
-def take_out_words(memory: dict, text_spans, answer_spans, lang: str) -> list[str]:
-    removed, still_saying = [], []
+def take_out_words(memory: dict, text_spans, answer_spans, lang: str, original_spans=()) -> list[str]:
+    removed = [memory["originalTranscript"][s:e] for s, e in original_spans]
+    still_saying = [memory["audioId"]] if memory.get("audioId") and (text_spans or original_spans) else []
     if text_spans:
         shown, original = text_of(memory), memory["originalTranscript"]
         left = without(shown, text_spans)
@@ -154,7 +156,9 @@ def take_out_words(memory: dict, text_spans, answer_spans, lang: str) -> list[st
         gone = set(words_of(" ".join(removed))) - set(words_of(left))
         memory["originalTranscript"] = left if not WORD.search(original_left) or gone & set(words_of(original_left)) else original_left
         set_text(memory, left)
-        still_saying += [memory["audioId"]] if memory.get("audioId") else []
+    if original_spans:
+        memory["originalTranscript"] = text_of(memory)
+        set_text(memory, text_of(memory))
     for at in sorted({i for i, _, _ in answer_spans}):
         later = memory["followUps"][at]
         spans = [(s, e) for i, s, e in answer_spans if i == at]
@@ -234,6 +238,8 @@ class Book:
     def _open_page(self, name: str) -> dict:
         memory = self.pages[name].memory
         page = {"memory": name, "title": engines.redact(memory["ai"]["title"]), "told": engines.redact(text_of(memory))}
+        if text_of(memory) != memory["originalTranscript"]:
+            page["first_told"] = engines.redact(memory["originalTranscript"])
         if memory["followUps"]:
             page["told_later"] = [engines.redact(f["answer"]) for f in memory["followUps"]]
         return page
@@ -269,11 +275,13 @@ class SecondLook(Exception):
 class Work:
     book: Book
     last_try: bool
+    asked_for_more: bool = False
     copies: dict[str, dict] = field(default_factory=dict)
     changed: list[str] = field(default_factory=list)
     new: dict | None = None
     removal: tuple[str, dict] | None = None
     photos_for: str | None = None
+    left_out: list[str] = field(default_factory=list)
     reminder: dict | None = None
 
     def copy_of(self, step: Step) -> tuple[str, dict]:
@@ -311,12 +319,21 @@ def day_given(step: Step, clock: Clock) -> date:
     return day
 
 
-def telling(step: Step, book: Book) -> str:
+def telling(step: Step, work: Work) -> str:
+    book = work.book
     chosen = [book.said[n - 1] for n in sorted(set(step.turns or [])) if 1 <= n <= len(book.said)] or book.said[-1:]
-    kept = [without(text, [span for phrase in step.leave_out or [] for span in locate(phrase, text)]).strip(" ,:;-–—\n") for text in chosen]
+    spans = [merged(span for phrase in step.leave_out or [] for span in locate(phrase, text)) for text in chosen]
+    kept = [without(text, going).strip(" ,:;-–—\n") for text, going in zip(chosen, spans)]
+    left_out = [text[s:e] for text, going in zip(chosen, spans) for s, e in going]
     words = "\n".join(k for k in kept if WORD.search(k))
     if not words:
         raise SecondLook("Nothing they told is left once those phrases are left out. If they haven't told you anything yet, ask them to.")
+    if len(words_of(" ".join(left_out))) > LEFT_OUT_AT_MOST:
+        if not work.last_try:
+            raise SecondLook(f"This would be lost from their telling: “{' … '.join(left_out)}”. Leave out only what was spoken to you, and keep the rest.")
+        if not work.asked_for_more:
+            return "\n".join(text.strip() for text in chosen)
+    work.left_out += left_out
     return words
 
 
@@ -330,12 +347,12 @@ def write(step: Step, work: Work):
         if not work.last_try:
             raise
         day = clock.today
-    work.new = {"words": telling(step, work.book), "memoryDate": clock.on(day)}
+    work.new = {"words": telling(step, work), "memoryDate": clock.on(day)}
 
 
 def add_words(step: Step, work: Work):
     name, copy = work.open_copy(step)
-    words = telling(step, work.book)
+    words = telling(step, work)
     if words in told_in(copy):
         raise SecondLook(f"{name} already has those words.")
     copy["followUps"].append({"question": TOLD_LATER.get(copy["language"], TOLD_LATER["en"]), "answer": words})
@@ -399,19 +416,22 @@ def change_day(step: Step, work: Work):
 def remove_words(step: Step, work: Work):
     name, copy = work.open_copy(step)
     text, answers = text_of(copy), [f["answer"] for f in copy["followUps"]]
-    in_text, in_answers = [], [[] for _ in answers]
+    in_text, in_answers, in_original = [], [[] for _ in answers], []
     for phrase in step.words or []:
         found = locate(phrase, text), *(locate(phrase, a) for a in answers)
         if not any(found):
+            in_original += [m.span() for m in find_quote(phrase, copy["originalTranscript"], with_endings=True)]
+        if not any(found) and not in_original:
             raise SecondLook(f"“{phrase}” is not in {name}. Copy the words exactly as they are there, or ask them.")
         in_text += found[0]
         for spans, more in zip(in_answers, found[1:]):
             spans += more
-    if not in_text and not any(in_answers):
+    if not in_text and not any(in_answers) and not in_original:
         raise SecondLook("Say which words should go.")
     if not WORD.search(without(text, in_text)):
         raise SecondLook(f"That is everything {name} says. If they want all of it gone, use remove_memory; if not, choose less.")
-    work.propose(name, {"kind": "words", "text": merged(in_text), "answers": [[i, *span] for i, spans in enumerate(in_answers) for span in merged(spans)]})
+    work.propose(name, {"kind": "words", "text": merged(in_text), "answers": [[i, *span] for i, spans in enumerate(in_answers) for span in merged(spans)],
+                        "original": merged(in_original)})
 
 
 def remove_memory(step: Step, work: Work):
@@ -453,7 +473,7 @@ DO = {"write": write, "add_words": add_words, "correct": correct, "change_day": 
 
 
 def worked_out(plan: Plan, book: Book, last_try: bool) -> Work:
-    work = Work(book, last_try)
+    work = Work(book, last_try, asked_for_more=any(s.do not in ("write", "add_words") for s in plan.steps or []))
     for step in sorted(plan.steps or [], key=lambda s: list(DO).index(s.do)):
         DO[step.do](step, work)
     return work
@@ -525,7 +545,8 @@ def propose(diary_id: int, stored: diary.StoredMemory, removal: dict, lang: str)
     what = {}
     if kind == "words":
         what["words"] = "\n".join([text_of(memory)[s:e] for s, e in removal["text"]]
-                                  + [memory["followUps"][i]["answer"][s:e] for i, s, e in removal["answers"]])
+                                  + [memory["followUps"][i]["answer"][s:e] for i, s, e in removal["answers"]]
+                                  + list(dict.fromkeys(memory["originalTranscript"][s:e] for s, e in removal["original"])))
     elif kind != "memory":
         what["fileId"] = removal["files"][0]
     return {"id": keep_proposal(diary_id, memory["id"], stored.version, {**removal, "lang": lang}), "memoryId": memory["id"],
@@ -534,7 +555,7 @@ def propose(diary_id: int, stored: diary.StoredMemory, removal: dict, lang: str)
 
 def writer_reply(reply: str, **what) -> dict:
     return {"reply": reply, "memoryIds": [], "added": None, "changed": [], "removedMemoryIds": [], "removedFileIds": [],
-            "proposal": None, "openPhotosFor": None, "reminder": None, "needsSupport": False, **what}
+            "proposal": None, "openPhotosFor": None, "reminder": None, "needsSupport": False, "leftOut": [], **what}
 
 
 def line(lang: str, key: str) -> str:
@@ -603,7 +624,7 @@ def ask_writer(ask: WriterAsk, diary_id: int = Depends(diary.current_diary)):
     concerned = [*(s.memory["id"] for s in changed), *([proposal["memoryId"]] if proposal else []), *(latest[n].memory["id"] for n in names)]
     return writer_reply(
         reply.strip()[:800], memoryIds=list(dict.fromkeys(concerned)), added=latest["new"].memory["id"] if work.new else None,
-        changed=[asdict(s) for s in changed], proposal=proposal, reminder=work.reminder,
+        changed=[asdict(s) for s in changed], proposal=proposal, reminder=work.reminder, leftOut=work.left_out,
         openPhotosFor=latest[work.photos_for].memory["id"] if work.photos_for else None)
 
 
@@ -628,7 +649,7 @@ def confirm(proposal_id: str, diary_id: int = Depends(diary.current_diary)):
                                 removedFileIds=recordings_of(stored.memory) + photos_of(stored.memory))
         memory = deepcopy(stored.memory)
         if kind == "words":
-            following = {"kind": "recording", "files": take_out_words(memory, removal["text"], removal["answers"], lang)}
+            following = {"kind": "recording", "files": take_out_words(memory, removal["text"], removal["answers"], lang, removal.get("original", ()))}
         else:
             take_out_file(memory, files[0])
             following = {"kind": kind, "files": files[1:]}

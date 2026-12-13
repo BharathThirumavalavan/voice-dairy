@@ -117,6 +117,7 @@ export function Writer() {
                   {line.support && <SupportCard />}
                   {line.memoryIds.map((id) => memories.find((m) => m.id === id && m.status !== 'hidden')).filter((m): m is Memory => !!m)
                     .map((m) => <FoundMemory key={m.id} memory={m} onOpen={() => { comingBack.current = true; navigate(`/memory/${m.id}`); }} />)}
+                  {!!line.leftOut?.length && <span className="text-base text-muted">{t('writer.leftOut')} “{line.leftOut.join(' … ')}”</span>}
                   {line.photosFor && memories.some((m) => m.id === line.photosFor) && (
                     <Button onClick={byHand(() => talk.showPhotos(line.photosFor!))}><Image size={20} aria-hidden />{t('photos.add')}</Button>
                   )}
