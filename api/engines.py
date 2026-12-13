@@ -481,7 +481,7 @@ def redact(text) -> str:
     return out
 
 
-GEMINI_FALLBACKS = ["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-3.8-flash"]
+GEMINI_FALLBACKS = ["gemini-3.5-flash-lite", "gemini-3.8-flash"]
 
 
 def gemini_key() -> str:
@@ -688,8 +688,25 @@ GEMINI_BUDGET_S = 9.0  # total wait across all models; then the app uses its on-
 GEMINI_ATTEMPT_S = 5.5
 
 
-def gemini_json(system: str, user: str, schema: dict, budget: float | None = None, max_tokens: int = 400,
-                attempt_cap: float = GEMINI_ATTEMPT_S) -> dict:
+# After Gemini fails (quota is per minute; venue Wi-Fi drops), skip it for a while: every step then falls back at once
+# instead of each one waiting out the 9 s budget again.
+GEMINI_REST_S = 60
+gemini_rest_until = 0.0
+
+
+def gemini_json(*args, **kwargs) -> dict:
+    global gemini_rest_until
+    if time.monotonic() < gemini_rest_until:
+        raise RuntimeError("Gemini resting after a failure")
+    try:
+        return _gemini_json(*args, **kwargs)
+    except Exception:
+        gemini_rest_until = time.monotonic() + GEMINI_REST_S
+        raise
+
+
+def _gemini_json(system: str, user: str, schema: dict, budget: float | None = None, max_tokens: int = 400,
+                 attempt_cap: float = GEMINI_ATTEMPT_S) -> dict:
     """Call Gemini with a JSON schema, trying the next model when one is overloaded or slow, within the time budget.
 
     The fixed instructions go in systemInstruction (kept apart from user data, and an identical prefix Gemini can cache).

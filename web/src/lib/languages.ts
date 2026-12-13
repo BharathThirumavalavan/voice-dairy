@@ -20,3 +20,9 @@ export const UI_LANGS = ['en', 'ta', 'hi', 'kn', 'te'];
  *  switches or mixes languages mid-memory is still understood. Their confirmed language is passed separately as the
  *  `prefer` hint, which wins whenever detection is unsure (see pick_language in api/engines.py). */
 export const CANDIDATES: string[] = LANGUAGES.map((l) => l.code);
+
+/** The language to switch to after detection: never one the person already said was wrong. null: show the list instead. */
+export function pickDetected(detected: string | null | undefined, rejected: string[]): string | null {
+  const code = LANGUAGES.some((l) => l.code === detected) ? detected! : 'en';
+  return rejected.includes(code) ? null : code;
+}

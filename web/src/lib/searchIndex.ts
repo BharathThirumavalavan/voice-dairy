@@ -63,6 +63,8 @@ export async function enrichMemories(): Promise<void> {
       const ok = await addPlace(place).catch(() => false);
       if (!ok) failed.place.add(place.id);
       next = ok ? 300 : RETRY_MS; // our own server: quick, no quota
+    } else if (tags && globalThis.location?.hash.startsWith('#/record')) {
+      next = TAG_GAP_MS; // the memory being recorded needs the Gemini quota: tag older ones once it's saved
     } else if (tags) {
       const ok = await addTags(tags).catch(() => false);
       if (!ok) failed.tags.add(tags.id);

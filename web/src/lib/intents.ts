@@ -5,7 +5,7 @@ const WORDS: Record<Intent, string[]> = {
   yes: ['yes', 'yeah', 'yep', 'yup', 'correct', 'right', 'ok', 'okay', 'sure', 'fine', 'save', 'perfect', 'aamaa', 'aama', 'amaa', 'amam', 'aam', 'sari', 'seri', 'haan', 'ஆமா', 'ஆமாம்', 'ஆம்', 'சரி', 'சேமி',
     'haa', 'han', 'हाँ', 'हां', 'avunu', 'sare', 'అవును', 'సరే', 'haudu', 'ಹೌದು', 'ಸರಿ', 'athe', 'sheri', 'shari', 'അതെ', 'ശരി', 'hyan', 'hya', 'হ্যাঁ', 'ঠিক', 'ho', 'hoy', 'होय'],
   no: ['no', 'nope', 'nah', 'wrong', 'illa', 'illai', 'illay', 'venam', 'vendam', 'nahi', 'இல்லை', 'இல்ல', 'வேண்டாம்', 'தவறு',
-    'na', 'naa', 'nahin', 'नहीं', 'ledu', 'vaddu', 'లేదు', 'వద్దు', 'beda', 'ಇಲ್ಲ', 'ಬೇಡ', 'alla', 'venda', 'না', 'nako', 'नाही', 'नको'],
+    'na', 'naa', 'nahin', 'नहीं', 'ledu', 'vaddu', 'kaadu', 'లేదు', 'వద్దు', 'కాదు', 'beda', 'ಇಲ್ಲ', 'ಬೇಡ', 'ಅಲ್ಲ', 'alla', 'venda', 'না', 'nako', 'नाही', 'नको'],
   again: ['again', 'repeat', 'redo', 'record', 'marubadiyum', 'marupadiyum', 'thirumba', 'மறுபடி', 'திரும்ப', 'மீண்டும்'],
   edit: ['edit', 'change', 'fix', 'maathu', 'thiruthu', 'திருத்து', 'மாற்று', 'बदलो', 'बदलें', 'ಬದಲಿಸು', 'ಬದಲಿಸಿ', 'మార్చు', 'మార్చండి'],
   skip: ['skip', 'next', 'pass', 'nothing', 'later', 'thavir', 'அடுத்த', 'தவிர்', 'छोड़ो', 'छोड़ें', 'ಬಿಡು', 'ಬಿಟ್ಟುಬಿಡಿ', 'వదిలేయి', 'వదిలేయండి'],
@@ -23,6 +23,47 @@ export function intentOf(text: string | null | undefined, allowed: Intent[]): In
     for (const w of WORDS[intent]) {
       // Native words match inside a longer word (Tamil suffixes), except very short ones like না that hide in other words.
       if (tokens.has(w) || (!latin.test(w) && w.length > 2 && t.includes(w))) return intent;
+    }
+  }
+  return null;
+}
+
+export type Edit = { find: string; with?: string } | 'undo';
+
+const REPLACE = [
+  /^(?:please\s+)?(?:change|replace|make)\s+(.+?)\s+(?:to|with|into|as)\s+(.+)$/i,
+  /^(.+?)\s+(?:illa|illai|illa,|இல்ல|இல்லை|nahi|nahin|नहीं)\s+(.+)$/i,
+];
+const REMOVE = [
+  /^(?:please\s+)?(?:remove|delete|cut|erase|drop|hatao|nikalo)\s+(?:the\s+)?(?:words?\s+|part\s+)?(.+)$/i,
+  /^(.+?)\s+(?:thookku|thooku|eduthudu|eduthuru|neekku|vendam|venam|hatao|hata do|nikalo|remove|delete|நீக்கு|எடுத்துடு|தூக்கு|வேண்டாம்|हटाओ|हटा दो|निकालो)$/i,
+];
+const UNDO = /^(?:undo|undo that|go back|put it back|munnadi maadhiri|पहले जैसा)$/i;
+
+/** A spoken change to the transcript: "remove low power", "low power thookku", "change when to irunthu", "when illa irunthu". */
+export function editOf(said: string | null | undefined): Edit | null {
+  const s = (said ?? '').trim().replace(/[.!?।]+$/, '');
+  if (UNDO.test(s)) return 'undo';
+  for (const re of REPLACE) { const m = s.match(re); if (m) return { find: m[1], with: m[2] }; }
+  for (const re of REMOVE) { const m = s.match(re); if (m) return { find: m[1] }; }
+  return null;
+}
+
+const bare = (w: string) => w.toLowerCase().replace(/[.,!?;:"'“”‘’()…।]/g, '');
+
+/** The text with the first run of words matching `find` removed or replaced; null when those words aren't in it. */
+export function applyEdit(edit: { find: string; with?: string }, text: string): string | null {
+  const words = text.split(/\s+/).filter(Boolean);
+  const want = edit.find.split(/\s+/).map(bare).filter(Boolean);
+  if (!want.length) return null;
+  for (let i = 0; i + want.length <= words.length; i++) {
+    if (want.every((w, j) => bare(words[i + j]) === w)) {
+      const before = words.slice(0, i);
+      const added = edit.with?.split(/\s+/) ?? [];
+      const stop = words[i + want.length - 1].match(/[.,!?;:।]+$/)?.[0];
+      const keeper = added.length ? added : before; // the sentence's full stop stays with the words now ending it
+      if (stop && keeper.length && !/[.,!?;:।]$/.test(keeper[keeper.length - 1])) keeper[keeper.length - 1] += stop;
+      return [...before, ...added, ...words.slice(i + want.length)].join(' ');
     }
   }
   return null;
