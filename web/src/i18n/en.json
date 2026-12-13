@@ -419,5 +419,7 @@
   "voice.undone": "Put back. Say yes to keep it, or another change.",
   "voice.notFound": "I couldn’t find “{what}” in your words. Say it again, or say yes to keep it.",
   "voice.whatToChange": "What should I change? Say “remove” and the words, “change … to …”, or “record again”.",
-  "voice.again": "Sorry, once more please?"
+  "voice.again": "Sorry, once more please?",
+  "welcome.sayYesOrAgain": "Say “yes”, or say hello again in your language.",
+  "welcome.tryAgain": "Not my language: try again"
 }
