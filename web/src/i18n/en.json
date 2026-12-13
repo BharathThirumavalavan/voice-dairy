@@ -1,7 +1,11 @@
 {
   "privacy.title": "Where should your diary be kept?",
   "privacy.changeLater": "You can change this any time in Settings.",
-  "privacy.returning": "Until now your diary was only on this phone. Nothing moves unless you choose Standard and tap Continue.",
+  "privacy.returning": "Until now your diary was only on this phone. Nothing moves until you tap Continue.",
+  "privacy.setup.label": "Keep a copy on our server and turn on the Writer",
+  "privacy.setup.standard": "Sarvam and Google get your voice and words, to write them down and answer you. Untick to keep everything on this phone.",
+  "privacy.setup.private": "Everything stays only on this phone. The Writer is off, and mixed Tamil and English may have more mistakes.",
+  "privacy.setup.more": "What does this mean?",
   "privacy.standard": "Standard",
   "privacy.standard.where": "Your memories, photos and voice are kept on this phone, with a copy on our server.",
   "privacy.standard.who": "Sarvam and Google get your voice and words, to write them down, read them aloud and answer you.",
