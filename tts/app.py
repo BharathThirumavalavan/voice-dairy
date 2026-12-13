@@ -1,4 +1,5 @@
-"""Text-to-speech, streamed sentence by sentence: Sarvam when SARVAM_API_KEY is set, else DhVaani-0.5 (ARTPARK-IISc).
+"""Text-to-speech, streamed sentence by sentence: DhVaani-0.5 (ARTPARK-IISc) on this server; Sarvam only with TTS_ENGINE=sarvam
+(and SARVAM_API_KEY), or as the backup while DhVaani is loading or fails.
 
 DhVaani is downloaded on first start into a volume from an ungated CC-BY-NC-4.0 mirror of the official (gated)
 ARTPARK-IISc/DhVaani-0.5, so no token is needed. Set DHVAANI_REPO + HF_TOKEN to use the official repo.
@@ -104,6 +105,10 @@ def sarvam_key() -> str:
     return os.getenv("SARVAM_API_KEY", "").strip()
 
 
+def voice_engine() -> str:
+    return "sarvam" if os.getenv("TTS_ENGINE", "dhvaani").strip().lower() == "sarvam" and sarvam_key() else "dhvaani"
+
+
 def cached(voice: str, sentence: str, render) -> bytes:
     path = CACHE / f"{hashlib.sha1(f'{voice}|{sentence}'.encode()).hexdigest()}.wav"
     if path.exists():
@@ -139,17 +144,27 @@ def synth_local(sentence: str) -> bytes:
 
 
 def synth(sentence: str) -> bytes:
-    if sarvam_key():
+    if voice_engine() == "sarvam":
         try:
             return synth_sarvam(sentence)
         except Exception as e:
             log.warning("Sarvam voice failed, using DhVaani: %s", e)
-    return synth_local(sentence)
+        return synth_local(sentence)
+    if state["status"] == "ready":
+        try:
+            return synth_local(sentence)
+        except Exception as e:
+            if not sarvam_key():
+                raise
+            log.warning("DhVaani failed, using Sarvam: %s", e)
+    elif not sarvam_key():
+        raise RuntimeError(f"DhVaani {state['status']}")
+    return synth_sarvam(sentence)
 
 
 @app.get("/health")
 def health():
-    return {**state, "engine": "sarvam" if sarvam_key() else "dhvaani"}
+    return {**state, "engine": voice_engine()}
 
 
 class SpeakIn(BaseModel):

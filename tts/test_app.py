@@ -25,6 +25,8 @@ def voice(tmp_path, monkeypatch):
     monkeypatch.setattr(app, "model", DhVaani())
     monkeypatch.setattr(app.urllib.request, "urlopen", sarvam)
     monkeypatch.setenv("SARVAM_API_KEY", "s-test")
+    monkeypatch.setenv("TTS_ENGINE", "sarvam")
+    monkeypatch.setitem(app.state, "status", "ready")
     return sent
 
 
@@ -49,3 +51,15 @@ def test_dhvaani_speaks_when_sarvam_fails_and_sarvam_returns_later(voice, monkey
 def test_dhvaani_speaks_without_a_key(voice, monkeypatch):
     monkeypatch.delenv("SARVAM_API_KEY")
     assert app.synth("வணக்கம்") == b"dhvaani audio" and voice == []
+
+
+def test_dhvaani_is_the_voice_even_with_a_sarvam_key(voice, monkeypatch):
+    monkeypatch.delenv("TTS_ENGINE")
+    assert app.synth("வணக்கம்") == b"dhvaani audio" and voice == []
+    assert app.health()["engine"] == "dhvaani"
+
+
+def test_sarvam_speaks_while_dhvaani_is_still_loading(voice, monkeypatch):
+    monkeypatch.delenv("TTS_ENGINE")
+    monkeypatch.setitem(app.state, "status", "loading")
+    assert app.synth("வணக்கம்") == b"sarvam audio"
