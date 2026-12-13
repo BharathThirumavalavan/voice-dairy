@@ -498,7 +498,7 @@ def think(book: Book, lang: str) -> tuple[Plan, Work | None, list[str]]:
     second_look = None
     for last_try in (False, True):
         plan = Plan.model_validate(engines.gemini_json(WRITER_SYSTEM, book.as_seen(lang, second_look), WRITER_SCHEMA,
-                                                       budget=SECOND_LOOK_S if last_try else FIRST_LOOK_S, max_tokens=REPLY_TOKENS))
+                                                       budget=SECOND_LOOK_S if last_try else FIRST_LOOK_S, max_tokens=REPLY_TOKENS, optional=True))
         if plan.needs_support:
             break
         try:

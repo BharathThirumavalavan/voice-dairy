@@ -736,3 +736,26 @@ def test_no_live_text_keeps_the_english_word_fix(monkeypatch):
 def test_private_numbers_skip_the_fusion(monkeypatch):
     r, seen = fused(monkeypatch, "call 98765 43210", live="call 98765 43210", text="call 98765 43210")
     assert r["fused"] is False and seen == []
+
+
+def test_while_gemini_rests_the_reason_it_stopped_is_remembered(monkeypatch):
+    import httpx
+    monkeypatch.setenv("GEMINI_API_KEY", "test")
+    monkeypatch.setattr(engines.http, "post", lambda *a, **kw: httpx.Response(429))
+    for _ in range(2):
+        with pytest.raises(engines.GeminiRefused) as refused:
+            engines.gemini_json("sys", "hi", {})
+        assert refused.value.status == 429
+
+
+def test_live_words_about_wanting_to_die_are_not_sent_for_joining(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "test")
+    monkeypatch.setattr(engines, "gemini_json", lambda *a, **k: (_ for _ in ()).throw(AssertionError("sent")))
+    assert engines.fuse_live({"text": "office was hard", "detectedLanguage": "en", "words": []}, "I want to die") is None
+
+
+def test_earlier_turns_about_wanting_to_die_are_left_out(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(engines, "gemini_json", lambda system, user, *a, **k: seen.update(user=user) or {"answer": "ok", "memoryIds": []})
+    engines.answer_gemini("who was there?", [], "en", "2026-12-13", [{"question": "I want to die", "answer": "x"}, {"question": "the temple?", "answer": "Sunday"}])
+    assert "temple" in seen["user"] and "want to die" not in seen["user"]

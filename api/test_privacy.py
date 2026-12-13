@@ -133,3 +133,10 @@ def test_a_memory_about_self_harm_is_left_out_of_what_ask_sends(wire):
     rows = [ROW, {**ROW, "id": "m2", "text": CRISIS}]
     TestClient(app, headers=STANDARD).post("/api/answer", json={"question": "dinner?", "memories": rows, "today": "Wed Dec 09 2026"})
     assert wire and all(b"Dinner with Amma" in r.content and "தற்கொலை".encode() not in r.content for r in wire)
+
+
+def test_a_call_refused_in_private_does_not_rest_gemini_for_everyone(wire, monkeypatch):
+    monkeypatch.setattr(engines, "gemini_rest_until", 0.0)
+    with pytest.raises(privacy.OutsideCallRefused):
+        engines.gemini_json("system", "user", {})
+    assert engines.gemini_rest_until == 0.0

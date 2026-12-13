@@ -705,19 +705,22 @@ class GeminiRefused(RuntimeError):
 # instead of each one waiting out the 9 s budget again.
 GEMINI_REST_S = 60
 gemini_rest_until = 0.0
+gemini_rest_status: int | None = None
 
 
 def gemini_json(*args, optional: bool = False, **kwargs) -> dict:
     """optional: a nice-to-have step (script fixes) with a tight budget: skipped while Gemini rests, but its own failure
     never makes the steps that matter (analyze, answer) fall back."""
-    global gemini_rest_until
+    global gemini_rest_until, gemini_rest_status
+    privacy.allow_outside_call()
     if time.monotonic() < gemini_rest_until:
-        raise RuntimeError("Gemini resting after a failure")
+        raise GeminiRefused("Gemini resting", gemini_rest_status) if gemini_rest_status else RuntimeError("Gemini resting after a failure")
     try:
         return _gemini_json(*args, **kwargs)
-    except Exception:
+    except Exception as e:
         if not optional:
             gemini_rest_until = time.monotonic() + GEMINI_REST_S
+            gemini_rest_status = getattr(e, "status", None)
         raise
 
 
@@ -865,7 +868,7 @@ def fuse_live(result: dict, live: str) -> dict | None:
     text = result.get("text", "")
     if not (text.strip() and live.strip() and gemini_key()):
         return None
-    if redact(text) != text or redact(live) != live:
+    if safety.in_crisis(text) or safety.in_crisis(live) or redact(text) != text or redact(live) != live:
         return None  # shortcut: a memory with numbers or secrets skips the fusion, since Gemini sees them redacted; restore placeholders if that turns out common
     name = SCRIPTS.get(result.get("detectedLanguage"), ("English",))[0]
     try:
