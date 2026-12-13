@@ -477,6 +477,7 @@
   "writer.remove.memory": "Remove this whole memory?",
   "writer.remove.words": "Remove these words?",
   "writer.remove.photo": "Remove this photo?",
+  "writer.remove.photos": "Remove these photos?",
   "writer.remove.recording": "Remove your voice from this memory?",
   "writer.allGoes": "Everything shown here will go.",
   "writer.yesRemove": "Yes, remove it",

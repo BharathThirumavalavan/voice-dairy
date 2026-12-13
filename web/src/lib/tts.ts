@@ -9,7 +9,8 @@ import { apiUrl } from './api';
 import { diaryMode, modeHeader } from './diaryApi';
 import { langInfo } from './languages';
 
-const DeviceVoice = registerPlugin<{ speak(o: { text: string; lang: string; onlyOnPhone: boolean }): Promise<void>; stop(): Promise<void> }>('DeviceVoice');
+const PACE = 1.2;
+const DeviceVoice = registerPlugin<{ speak(o: { text: string; lang: string; onlyOnPhone: boolean; pace: number }): Promise<void>; stop(): Promise<void> }>('DeviceVoice');
 
 // Each Indian language in the app has its own script, so the text itself says which voice to use.
 const SCRIPTS: [RegExp, string][] = [
@@ -33,7 +34,7 @@ async function deviceSpeak(text: string, mine: number): Promise<boolean> {
   if (mine !== session) return true; // stopped, or a newer speak() took over
   const onlyOnPhone = diaryMode() === 'private';
   const lang = langInfo(textLang(text, getState().settings.speechLang)).bcp47;
-  if (Capacitor.getPlatform() === 'android') return DeviceVoice.speak({ text, lang, onlyOnPhone }).then(() => true, () => false);
+  if (Capacitor.getPlatform() === 'android') return DeviceVoice.speak({ text, lang, onlyOnPhone, pace: PACE }).then(() => true, () => false);
   const synth = typeof window !== 'undefined' ? window.speechSynthesis : undefined;
   if (!synth) return false;
   // Without a matching voice the browser would read Tamil with an English voice; silence is better.
@@ -45,6 +46,7 @@ async function deviceSpeak(text: string, mine: number): Promise<boolean> {
   setAudioSession('playback');
   const u = new SpeechSynthesisUtterance(text);
   u.lang = lang;
+  u.rate = PACE;
   if (onlyOnPhone) u.voice = local!;
   await new Promise<void>((resolve) => { u.onend = u.onerror = () => resolve(); waiters.push(resolve); synth.speak(u); });
   return true;

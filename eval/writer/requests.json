@@ -525,7 +525,7 @@
      "proposes": {
       "kind": "photo",
       "memory": "grandson-bike",
-      "file": "photo-grandson-bike-2"
+      "files": ["photo-grandson-bike-2"]
      },
      "reply_in": "ta"
     }

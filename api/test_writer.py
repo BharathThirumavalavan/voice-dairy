@@ -216,7 +216,7 @@ def test_a_corrected_name_can_be_taken_out_of_the_original(ask, store, client, g
     done = client.post(f"/api/writer/proposals/{r['proposal']['id']}/confirm").json()
     m = done["changed"][0]["memory"]
     assert old not in everything(store) and m["originalTranscript"] == told.replace(old, right) and "editedTranscript" not in m
-    assert done["proposal"]["kind"] == "recording" and done["proposal"]["fileId"] == "audio-k"
+    assert done["proposal"]["kind"] == "recording" and done["proposal"]["fileIds"] == ["audio-k"]
 
 
 def test_a_telling_is_never_dated_in_the_future(ask, gemini):
@@ -306,7 +306,7 @@ def test_words_go_only_after_confirm_and_from_everywhere(ask, store, client, gem
     assert m["editedTranscript"] == "Went to Kavya's wedding. Kavya wore a red saree."
     assert [f["answer"] for f in m["followUps"]] == ["He is fine.", "Payasam was good."]
 
-    assert done["proposal"]["kind"] == "recording" and done["proposal"]["fileId"] == "audio-w" and "your voice" in done["reply"].lower()
+    assert done["proposal"]["kind"] == "recording" and done["proposal"]["fileIds"] == ["audio-w"] and "your voice" in done["reply"].lower()
     assert client.post(f"/api/writer/proposals/{p['id']}/confirm").status_code == 410
     assert store.deleted_files == []
     last = client.post(f"/api/writer/proposals/{done['proposal']['id']}/confirm").json()
@@ -363,15 +363,28 @@ def test_a_whole_memory_goes_with_its_files(ask, store, client):
     assert [s.memory["id"] for s in store.list_memories(MINE)] == ["wedding"]
 
 
-def test_photos_are_named_and_confirmed_one_by_one(ask, store, client, gemini):
+def test_several_photos_go_with_one_yes(ask, store, client, gemini):
     keep(store, TEMPLE)
     r = ask("remove the photo", step("remove_photos", memory="m1"), {"show": ["m1"], "reply": "Which one, the first or the second?"})
     assert r["proposal"] is None and "2 photos" in gemini.seen[1]["second_look"]["why_not"]
     p = ask("both", step("remove_photos", memory="m1", photos=[2, 1]))["proposal"]
-    assert p["fileId"] == "photo-2"
+    assert p["fileIds"] == ["photo-2", "photo-1"]
     done = client.post(f"/api/writer/proposals/{p['id']}/confirm").json()
-    assert done["changed"][0]["memory"]["photos"] == ["photo-1"] and done["proposal"]["fileId"] == "photo-1"
-    assert store.deleted_files == ["photo-2"]
+    assert done["changed"][0]["memory"]["photos"] == [] and done["proposal"] is None
+    assert store.deleted_files == ["photo-2", "photo-1"] == done["removedFileIds"]
+
+
+def test_the_writer_hears_how_its_question_was_answered(ask, store, gemini):
+    keep(store, TEMPLE)
+    ask("show me the roses", {"reply": "Here."}, history=[
+        {"who": "person", "said": "remove the photo"}, {"who": "writer", "said": "Shall I take it out?", "answered": "no"}])
+    assert [t.get("they_answered") for t in gemini.seen[0]["conversation"]] == [None, "no", None]
+
+
+def test_photos_can_be_offered_before_the_memory_is_known(ask, store):
+    keep(store, TEMPLE, WEDDING)
+    r = ask("I want to add photos", {**step("open_photos"), "reply": "Which day are they for?"})
+    assert r["offersPhotos"] and r["openPhotosFor"] is None and r["memoryIds"] == ["temple", "wedding"]
 
 
 def test_a_photo_removal_cut_short_can_be_finished(ask, store, client, monkeypatch):

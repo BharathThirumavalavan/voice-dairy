@@ -1,4 +1,5 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { flushSync } from 'react-dom';
 import { Bell, Check, ChevronRight, Image, Info, PenLine, RotateCcw, Square, Trash2, X } from 'lucide-react';
 import { type Key, useT } from '../i18n';
 import { AudioPlayer } from '../components/AudioPlayer';
@@ -65,14 +66,16 @@ export function Writer() {
   const { t, lang } = useT();
   const { settings, memories } = useAppState();
   const [talk] = useState(() => createWriterTalk(lang));
-  const { lines, busy, unsent, photosFor } = useSyncExternalStore(talk.subscribe, talk.get);
+  const { lines, busy, unsent, photosFor, yourTurn } = useSyncExternalStore(talk.subscribe, talk.get);
   const mic = useVoiceNote();
   const speaking = useSpeaking();
   const [typed, setTyped] = useState('');
   const [notice, setNotice] = useState<Key | null>(null);
+  const away = useAway();
   const screen = useRef<HTMLDivElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const newest = useRef<HTMLDivElement>(null);
+  const writing = useRef<HTMLFormElement>(null);
   const closing = useRef(false);
   const comingBack = useRef(false);
   const slow = useSlow(busy);
@@ -94,28 +97,42 @@ export function Writer() {
   }, [talk, leave]);
   useEffect(() => { newest.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, [lines.length, unsent]);
 
-  const byHand = (act: () => void) => () => { cancel(); setNotice(null); act(); };
+  const byHand = (act: () => void) => () => { cancel(); talk.takeTurn(); setNotice(null); act(); };
 
-  function send(text: string) {
+  function send(text: string, typed = true) {
     if (!text.trim() || busy) return;
     setTyped('');
     setNotice(null);
     stopSpeaking();
-    void talk.hear(text.trim(), undefined, talk.question());
+    void talk.hear(text.trim(), undefined, talk.question(), typed);
   }
 
-  async function speakUp() {
+  async function speakUp(invited = false) {
+    talk.takeTurn();
     setNotice(null);
     const answering = talk.question();
-    const heard = await mic.listen(settings.speechLang);
+    const until = Date.now() + PATIENCE_MS;
+    let heard = await mic.listen(settings.speechLang);
+    while (invited && heard === 'silence' && Date.now() < until) heard = await mic.listen(settings.speechLang);
     if (heard === 'cancelled') return;
     if (heard === 'no-microphone') return setNotice('p.denied');
-    if (heard === 'silence') return setNotice('p.silence');
+    if (heard === 'silence') return invited ? undefined : setNotice('p.silence');
     if (heard.text === null) return talk.keepUnheard(heard.voice, answering);
     void talk.hear(heard.text, heard.voice, answering);
   }
 
   const photoMemory = memories.find((m) => m.id === photosFor);
+  const waiting = !!speaking || away || !!photoMemory;
+  const listening = mic.phase === 'listening';
+  useEffect(() => {
+    if (!waiting || !listening) return;
+    cancel();
+    talk.giveTurn();
+  }, [waiting, listening, cancel, talk]);
+  const listenNow = yourTurn && !waiting && !busy && mic.phase === 'idle';
+  useEffect(() => { if (listenNow) void speakUp(true); }, [listenNow]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const closePhotos = () => { talk.showPhotos(null); talk.giveTurn(); };
 
   return (
     <div ref={screen} role="dialog" aria-modal="true" aria-labelledby="writer-title"
@@ -135,7 +152,7 @@ export function Writer() {
             <div className="flex flex-col items-start gap-2">
               <Label>{t('ask.tryAsking')}</Label>
               {(['writer.s0', 'writer.s1', 'writer.s2'] as Key[]).map((k) => (
-                <button key={k} onClick={byHand(() => send(t(k)))} disabled={busy}
+                <button key={k} onClick={byHand(() => send(t(k), false))} disabled={busy}
                   className="press min-h-12 rounded-full border-[1.5px] border-line-strong bg-surface px-4 py-2 text-left text-base font-semibold text-ink cursor-pointer hover:bg-soft">{t(k)}</button>
               ))}
             </div>
@@ -148,12 +165,13 @@ export function Writer() {
                   {line.note && <Notice>{t(line.note)}</Notice>}
                   {line.support && <SupportCard />}
                   {line.memoryIds.map((id) => memories.find((m) => m.id === id && m.status !== 'hidden')).filter((m): m is Memory => !!m)
-                    .map((m) => <FoundMemory key={m.id} memory={m} onOpen={() => { comingBack.current = true; navigate(`/memory/${m.id}`); }} />)}
+                    .map((m) => <FoundMemory key={m.id} memory={m} onOpen={() => { comingBack.current = true; navigate(`/memory/${m.id}`); }}
+                      onAddPhotos={line.offersPhotos ? byHand(() => talk.showPhotos(m.id)) : undefined} />)}
                   {!!line.leftOut?.length && <span className="text-base text-muted">{t('writer.leftOut')} “{line.leftOut.join(' … ')}”</span>}
                   {line.photosFor && memories.some((m) => m.id === line.photosFor) && (
                     <Button onClick={byHand(() => talk.showPhotos(line.photosFor!))}><Image size={20} aria-hidden />{t('photos.add')}</Button>
                   )}
-                  {line.removal && <RemovalQuestion removal={line.removal} onYes={byHand(() => void talk.confirm())} onNo={byHand(() => talk.keep())} />}
+                  {line.removal && <RemovalQuestion removal={line.removal} onYes={byHand(() => void talk.confirm())} onNo={byHand(() => talk.keep(true))} />}
                   {line.reminder && <ReminderQuestion told={line} onAnswer={(yes) => byHand(() => void talk.answerReminder(yes))()} />}
                 </WriterSays>
               )}
@@ -172,24 +190,28 @@ export function Writer() {
           {speaking && mic.phase === 'idle' && (
             <Button onClick={stopSpeaking}><Square size={18} fill="currentColor" aria-hidden />{t('writer.speaking')}</Button>
           )}
+          {listening && (
+            <button onClick={() => { flushSync(byHand(() => {})); writing.current?.querySelector('input')?.focus(); }}
+              className="min-h-11 cursor-pointer self-center border-0 bg-transparent px-4 text-base font-semibold text-primary">{t('c.typeInstead')}</button>
+          )}
           {mic.phase !== 'idle' || busy ? (
-            <VoiceBar phase={mic.phase === 'listening' ? 'listening' : 'thinking'} meter={mic.meter} hint={t('rec.autoStop')} message={null}
-              onMic={speakUp} onDone={mic.finish} busyLabel={busy ? t(slow ? 'writer.slow' : 'writer.thinking') : undefined} />
+            <VoiceBar phase={listening ? 'listening' : 'thinking'} meter={mic.meter} hint={t('rec.autoStop')} message={null}
+              onMic={() => void speakUp()} onDone={mic.finish} busyLabel={busy ? t(slow ? 'writer.slow' : 'writer.thinking') : undefined} />
           ) : (
-            <form onSubmit={(e) => { e.preventDefault(); send(typed); }}>
+            <form ref={writing} onSubmit={(e) => { e.preventDefault(); send(typed); }}>
               <TalkPill value={typed} onChange={setTyped} placeholder={t('writer.placeholder')} label={t('writer.placeholder')}
-                stopLabel={t('rec.stop')} sendLabel={t('writer.send')} listening={false} thinking={false} onMic={speakUp} />
+                stopLabel={t('rec.stop')} sendLabel={t('writer.send')} listening={false} thinking={false} onMic={() => void speakUp()} />
             </form>
           )}
         </div>
       </div>
 
-      <Sheet open={!!photoMemory} onClose={() => talk.showPhotos(null)} label={t('photos.title')}>
+      <Sheet open={!!photoMemory} onClose={closePhotos} label={t('photos.title')}>
         {photoMemory && (
           <div className="flex flex-col gap-4">
             <h2 className="m-0 text-[1.375rem] font-bold">{photoMemory.ai.title}</h2>
             <Photos memory={photoMemory} />
-            <Button onClick={() => talk.showPhotos(null)}>{t('c.close')}</Button>
+            <Button onClick={closePhotos}>{t('c.close')}</Button>
           </div>
         )}
       </Sheet>
@@ -253,6 +275,18 @@ function MemoryName({ title, date }: { title: string; date: string }) {
   );
 }
 
+function useAway() {
+  const [away, setAway] = useState(false);
+  useEffect(() => {
+    const look = () => setAway(document.hidden || [...document.querySelectorAll('audio')].some((a) => !a.paused && !a.ended));
+    const happenings = ['play', 'pause', 'ended', 'visibilitychange'];
+    happenings.forEach((name) => document.addEventListener(name, look, true));
+    return () => happenings.forEach((name) => document.removeEventListener(name, look, true));
+  }, []);
+  return away;
+}
+
+const PATIENCE_MS = 30_000;
 const SLOW_MS = 8_000;
 
 function useSlow(busy: boolean) {
@@ -267,7 +301,7 @@ function useSlow(busy: boolean) {
 
 const LONG = 180;
 
-function FoundMemory({ memory: m, onOpen }: { memory: Memory; onOpen: () => void }) {
+function FoundMemory({ memory: m, onOpen, onAddPhotos }: { memory: Memory; onOpen: () => void; onAddPhotos?: () => void }) {
   const { t } = useT();
   const [whole, setWhole] = useState(false);
   const text = textOf(m);
@@ -278,6 +312,7 @@ function FoundMemory({ memory: m, onOpen }: { memory: Memory; onOpen: () => void
       {text.length > LONG && <Button size="sm" className="self-start" aria-expanded={whole} onClick={() => setWhole(!whole)}>{t(whole ? 'c.showLess' : 'c.showMore')}</Button>}
       <MemoryPhotos ids={m.photos ?? []} />
       {m.audioId && <YourVoice audioId={m.audioId} />}
+      {onAddPhotos && <Button onClick={onAddPhotos}><Image size={20} aria-hidden />{t('photos.add')}</Button>}
       <Button size="sm" className="self-start" onClick={onOpen}>{t('writer.openMemory')}<ChevronRight size={18} aria-hidden /></Button>
     </article>
   );
@@ -296,13 +331,14 @@ function RemovalQuestion({ removal: { proposal: p, state }, onYes, onNo }: { rem
       </div>
     );
   }
+  const asks = t(p.kind === 'photo' && p.fileIds.length > 1 ? 'writer.remove.photos' : `writer.remove.${p.kind}`);
   return (
-    <section aria-label={t(`writer.remove.${p.kind}`)} className="flex flex-col gap-3 rounded-[20px] border-[1.5px] border-danger-line p-4">
-      <h2 className="m-0 flex items-start gap-2 text-lg font-bold text-danger"><Trash2 size={20} className="mt-1 shrink-0" aria-hidden />{t(`writer.remove.${p.kind}`)}</h2>
+    <section aria-label={asks} className="flex flex-col gap-3 rounded-[20px] border-[1.5px] border-danger-line p-4">
+      <h2 className="m-0 flex items-start gap-2 text-lg font-bold text-danger"><Trash2 size={20} className="mt-1 shrink-0" aria-hidden />{asks}</h2>
       <MemoryName title={p.title} date={p.memoryDate} />
       {p.kind === 'words' && <blockquote className="m-0 rounded-2xl bg-soft p-3.5 text-lg leading-relaxed">“{p.words}”</blockquote>}
-      {p.kind === 'photo' && <MemoryPhotos ids={[p.fileId]} />}
-      {p.kind === 'recording' && <YourVoice audioId={p.fileId} />}
+      {p.kind === 'photo' && <MemoryPhotos ids={p.fileIds} />}
+      {p.kind === 'recording' && p.fileIds.map((id) => <YourVoice key={id} audioId={id} />)}
       {p.kind === 'memory' && memory && (
         <>
           <p className="m-0 max-h-[40dvh] overflow-y-auto text-[1.0625rem] leading-relaxed" tabIndex={0}>{textOf(memory)}</p>

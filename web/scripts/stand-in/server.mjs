@@ -23,8 +23,8 @@ const propose = (at, what, reply) => {
 
 const RULES = [
   [/photos? (to|for)|படம் சேர்/i, (at, _, ta) => ({ ...nothing, reply: ta ? 'சரி. எந்தப் படம் வேணும்னு நீங்களே தேர்ந்தெடுங்க.' : 'Of course. Please choose the photos for this memory.', memoryIds: [at.memory.id], openPhotosFor: at.memory.id })],
-  [/remove the photo|படத்தை எடு/i, (at, _, ta) => propose(at, { kind: 'photo', fileId: at.memory.photos[0] }, ta ? 'இந்தப் படத்தை எடுத்துடட்டுமா?' : 'Shall I remove this photo?')],
-  [/remove my voice|குரலை எடு/i, (at, _, ta) => propose(at, { kind: 'recording', fileId: at.memory.audioId }, ta ? 'உங்க குரலை எடுத்துடட்டுமா? எழுதினது அப்படியே இருக்கும்.' : 'Shall I remove your voice? The words stay.')],
+  [/remove the photo|படத்தை எடு/i, (at, _, ta) => propose(at, { kind: 'photo', fileIds: at.memory.photos }, ta ? 'இந்தப் படத்தை எடுத்துடட்டுமா?' : 'Shall I remove this photo?')],
+  [/remove my voice|குரலை எடு/i, (at, _, ta) => propose(at, { kind: 'recording', fileIds: [at.memory.audioId] }, ta ? 'உங்க குரலை எடுத்துடட்டுமா? எழுதினது அப்படியே இருக்கும்.' : 'Shall I remove your voice? The words stay.')],
   [/remove the words|வார்த்தைகளை எடு/i, (at, _, ta) => propose(at, { kind: 'words', words: at.memory.originalTranscript.split(/[.!?]\s*/)[0] }, ta ? 'இந்த வார்த்தைகளை எடுத்துடட்டுமா?' : 'Shall I remove these words?')],
   [/remove|delete|எடுத்துடு/i, (at, _, ta) => propose(at, { kind: 'memory' }, ta ? 'இந்த நினைவை முழுசா எடுத்துடட்டுமா?' : 'Shall I remove this whole memory?')],
   [/correct|திருத்து/i, (at, _, ta) => {
@@ -59,12 +59,12 @@ function carryOut(p) {
     const left = Object.fromEntries(LEAVES.filter((k) => memory[k]).map((k) => [k, memory[k].replace(p.words, '').replace(/^[.!?\s]+/, '')]));
     const changed = store({ ...memory, ...left });
     if (!memory.audioId) return { ...nothing, reply: done, changed: [changed], memoryIds: [p.memoryId] };
-    return { ...propose(changed, { kind: 'recording', fileId: memory.audioId }, ta ? 'வார்த்தைகளை எடுத்துட்டேன். உங்க குரலில் அது இன்னும் இருக்கு. அதையும் எடுத்துடட்டுமா?' : 'The words are removed. Your voice still holds them. Shall I remove it too?'), changed: [changed] };
+    return { ...propose(changed, { kind: 'recording', fileIds: [memory.audioId] }, ta ? 'வார்த்தைகளை எடுத்துட்டேன். உங்க குரலில் அது இன்னும் இருக்கு. அதையும் எடுத்துடட்டுமா?' : 'The words are removed. Your voice still holds them. Shall I remove it too?'), changed: [changed] };
   }
   const changed = p.kind === 'photo'
-    ? store({ ...memory, photos: memory.photos.filter((id) => id !== p.fileId) })
+    ? store({ ...memory, photos: memory.photos.filter((id) => !p.fileIds.includes(id)) })
     : store({ ...memory, audioId: undefined });
-  return { ...nothing, reply: done, changed: [changed], memoryIds: [p.memoryId], removedFileIds: [p.fileId] };
+  return { ...nothing, reply: done, changed: [changed], memoryIds: [p.memoryId], removedFileIds: p.fileIds };
 }
 
 const tone = () => {
