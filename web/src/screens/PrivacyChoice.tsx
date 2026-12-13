@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Building2, Languages, Loader2, type LucideIcon, Server, Smartphone, Sparkles } from 'lucide-react';
 import { type Key, useT } from '../i18n';
-import { Button, Sheet, toast } from '../components/ui';
+import { Button, Card, Sheet, toast } from '../components/ui';
 import { ReadAloud } from '../components/ReadAloud';
 import { prewarm } from '../lib/tts';
 import { LANGUAGES, UI_LANGS } from '../lib/languages';
@@ -44,9 +44,8 @@ export function PrivacyChoice() {
     document.documentElement.lang = lang;
   }, [settings.theme, settings.textSize, lang]);
 
-  const notes: Key[] = returning ? ['privacy.returning', 'privacy.changeLater'] : ['privacy.changeLater'];
-  const spoken = [t('privacy.title'), ...CHOICES.flatMap(({ v, lines }) => [`${t(`privacy.${v}`)}.`, ...lines.map(([, key]) => t(key))]), t('privacy.lostPhone'), ...notes.map((n) => t(n))];
-  useEffect(() => prewarm(spoken), [lang]); // eslint-disable-line react-hooks/exhaustive-deps
+  const spoken = [...(returning ? ['privacy.returning'] : []), 'privacy.setup.label', `privacy.setup.${choice}`, 'privacy.changeLater'].map((k) => t(k as Key));
+  useEffect(() => prewarm(spoken), [lang, choice]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="fade-in mx-auto flex min-h-(--app-h) w-full max-w-[520px] flex-col gap-5 px-6 pt-12 pb-8">
@@ -61,9 +60,28 @@ export function PrivacyChoice() {
         <ReadAloud text={spoken.join(' ')} />
       </div>
       <h1 className="m-0 text-[2rem] leading-tight font-bold tracking-tight">{t('privacy.title')}</h1>
-      {notes.map((key) => <p key={key} className="m-0 text-lg text-muted">{t(key)}</p>)}
-      <PrivacyOptions value={choice} onChange={setChoice} />
-      <p className="m-0 text-base text-muted">{t('privacy.lostPhone')} {t('privacy.map')}</p>
+      {returning && <p className="m-0 text-lg text-muted">{t('privacy.returning')}</p>}
+      <Card className="flex flex-col gap-3 p-5">
+        <label className="flex min-h-12 cursor-pointer items-center gap-4">
+          <input type="checkbox" checked={choice === 'standard'} aria-describedby="privacy-now" onChange={(e) => setChoice(e.target.checked ? 'standard' : 'private')}
+            className="size-8 shrink-0 cursor-pointer accent-[var(--color-primary)]" />
+          <span className="text-xl leading-snug font-bold">{t('privacy.setup.label')}</span>
+        </label>
+        <p id="privacy-now" aria-live="polite" className="m-0 text-lg leading-snug text-body">{t(`privacy.setup.${choice}`)}</p>
+      </Card>
+      <p className="m-0 text-base text-muted">{t('privacy.changeLater')}</p>
+      <details className="text-base text-body">
+        <summary className="flex min-h-12 cursor-pointer items-center font-semibold text-primary">{t('privacy.setup.more')}</summary>
+        <div className="flex flex-col gap-4 pt-2">
+          {CHOICES.map(({ v, lines }) => (
+            <div key={v} className="flex flex-col gap-1.5">
+              <h2 className="m-0 text-lg font-bold text-ink">{t(`privacy.${v}`)}</h2>
+              {lines.map(([, key]) => <p key={key} className="m-0">{t(key)}</p>)}
+            </div>
+          ))}
+          <p className="m-0">{t('privacy.lostPhone')} {t('privacy.map')}</p>
+        </div>
+      </details>
       <div className="mt-auto"><Button variant="primary" size="lg" className="w-full" onClick={() => void choosePrivacy(choice)}>{t('c.continue')}</Button></div>
     </div>
   );

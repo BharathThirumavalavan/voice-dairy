@@ -15,18 +15,50 @@ import type { Memory } from '../lib/types';
 import { useVoiceNote } from './useVoiceNote';
 import { type Removal, type Said, type Told, createWriterTalk } from './writerTalk';
 
-let cameFromAsk = false;
-export const openWriter = () => { cameFromAsk = true; navigate('/ask?writer=1'); };
+let openedInApp = false;
+const openWriter = () => { openedInApp = true; navigate('/ask?writer=1'); };
 const closeWriter = () => {
-  if (cameFromAsk) history.back();
+  if (openedInApp) history.back();
   else window.location.replace('#/ask');
-  cameFromAsk = false;
+  openedInApp = false;
 };
 
 export function useWriterOpen() {
   const { settings } = useAppState();
   const { path, query } = useRoute();
   return settings.privacy === 'standard' && path[0] === 'ask' && query.has('writer');
+}
+
+export function WriterDoor({ onOpen }: { onOpen?: () => void }) {
+  const { t } = useT();
+  const off = useAppState().settings.privacy !== 'standard';
+  const inside = useWriterOpen();
+  const door = useRef<HTMLButtonElement>(null);
+  const wasInside = useRef(inside);
+  useEffect(() => {
+    if (wasInside.current && !inside) door.current?.focus({ preventScroll: true });
+    wasInside.current = inside;
+  }, [inside]);
+
+  return (
+    <div className="@container flex flex-col gap-2">
+      <button ref={door} onClick={off ? undefined : () => { onOpen?.(); openWriter(); }} aria-disabled={off} aria-describedby="writer-door-note"
+        className={`flex min-h-16 w-full items-center gap-3.5 rounded-[20px] border bg-surface p-3 text-left text-ink ${off ? 'cursor-not-allowed border-dashed border-line-strong' : 'press lift cursor-pointer border-line hover:bg-soft'}`}>
+        <span className={`hidden size-12 shrink-0 items-center justify-center rounded-full @min-[17rem]:flex ${off ? 'bg-sand text-sand-ink' : 'bg-primary text-on-primary'}`}><PenLine size={22} aria-hidden /></span>
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className={`text-lg font-bold ${off ? 'text-muted' : ''}`}>{t('writer.open')}</span>
+          {!off && <span id="writer-door-note" className="text-base text-muted">{t('writer.openHint')}</span>}
+        </span>
+        {!off && <ChevronRight className="hidden shrink-0 text-muted @min-[18rem]:block" size={20} aria-hidden />}
+      </button>
+      {off && (
+        <p className="m-0 flex flex-col items-start px-1 text-base text-body">
+          <span id="writer-door-note">{t('writer.off')}</span>
+          <a href="#/settings" className="inline-flex min-h-11 items-center font-semibold text-primary">{t('nav.settings')}</a>
+        </p>
+      )}
+    </div>
+  );
 }
 
 export function Writer() {

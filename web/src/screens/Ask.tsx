@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronRight, Loader2, PenLine, Sparkles, Volume2 } from 'lucide-react';
+import { Loader2, Sparkles, Volume2 } from 'lucide-react';
 import { type Key, useT } from '../i18n';
 import { Page, stickyHeader } from '../components/Layout';
 import { Card, Label, toast } from '../components/ui';
@@ -16,7 +16,7 @@ import { SupportCard } from '../components/SupportCard';
 import { TalkPill } from '../components/TalkPill';
 import { apiUrl } from '../lib/api';
 import { diaryMode, modeHeader } from '../lib/diaryApi';
-import { openWriter, useWriterOpen } from './Writer';
+import { WriterDoor } from './Writer';
 
 type Turn = { id: number; question: string; text: string; matches: Memory[]; rated?: boolean; support?: boolean };
 
@@ -110,7 +110,7 @@ export function Ask() {
         <p className="m-0 text-base text-muted lg:text-lg">{t('ask.subtitle')}</p>
       </header>
 
-      <WriterDoor onOpen={() => { voice.cancel(); openWriter(); }} />
+      <WriterDoor onOpen={voice.cancel} />
 
       <div className="flex flex-col gap-4" aria-live="polite">
         {turns.map((turn) => (
@@ -166,37 +166,5 @@ export function Ask() {
           label={t('ask.placeholder')} stopLabel={t('rec.stop')} listening={recording} thinking={thinking} onMic={onMic} />
       </form>
     </Page>
-  );
-}
-
-function WriterDoor({ onOpen }: { onOpen: () => void }) {
-  const { t } = useT();
-  const off = useAppState().settings.privacy !== 'standard';
-  const inside = useWriterOpen();
-  const door = useRef<HTMLButtonElement>(null);
-  const wasInside = useRef(inside);
-  useEffect(() => {
-    if (wasInside.current && !inside) door.current?.focus({ preventScroll: true });
-    wasInside.current = inside;
-  }, [inside]);
-
-  return (
-    <div className="@container flex flex-col gap-2">
-      <button ref={door} onClick={off ? undefined : onOpen} aria-disabled={off} aria-describedby="writer-door-note"
-        className={`flex min-h-16 w-full items-center gap-3.5 rounded-[20px] border bg-surface p-3 text-left text-ink ${off ? 'cursor-not-allowed border-dashed border-line-strong' : 'press lift cursor-pointer border-line hover:bg-soft'}`}>
-        <span className={`hidden size-12 shrink-0 items-center justify-center rounded-full @min-[17rem]:flex ${off ? 'bg-sand text-sand-ink' : 'bg-primary text-on-primary'}`}><PenLine size={22} aria-hidden /></span>
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className={`text-lg font-bold ${off ? 'text-muted' : ''}`}>{t('writer.open')}</span>
-          {!off && <span id="writer-door-note" className="text-base text-muted">{t('writer.openHint')}</span>}
-        </span>
-        {!off && <ChevronRight className="hidden shrink-0 text-muted @min-[18rem]:block" size={20} aria-hidden />}
-      </button>
-      {off && (
-        <p className="m-0 flex flex-col items-start px-1 text-base text-body">
-          <span id="writer-door-note">{t('writer.off')}</span>
-          <a href="#/settings" className="inline-flex min-h-11 items-center font-semibold text-primary">{t('nav.settings')}</a>
-        </p>
-      )}
-    </div>
   );
 }
